@@ -62,19 +62,36 @@ pfba_highs <- function(mod, costcoeffw = NULL, pFBAcoeff = 1e-06) {
 
 gf_pfba <- function(mod, costcoeffw = NULL, pFBAcoeff = 1e-06) {
   if (gf_highs_available()) {
-    tryCatch(pfba_highs(mod, costcoeffw = costcoeffw, pFBAcoeff = pFBAcoeff),
-             error = function(e) cobra::pfbaHeuristic(mod, costcoeffw = costcoeffw, pFBAcoeff = pFBAcoeff))
-  } else {
-    cobra::pfbaHeuristic(mod, costcoeffw = costcoeffw, pFBAcoeff = pFBAcoeff)
+    if (requireNamespace("rlang", quietly = TRUE)) {
+      key <- rlang::hash(list(pfba = TRUE, ncol = ncol(mod@S), nrow = nrow(mod@S),
+                              obj = which(mod@obj_coef != 0), lb = mod@lowbnd,
+                              ub = mod@uppbnd, Si = as.integer(mod@S@i),
+                              Sp = as.integer(mod@S@p), Sx = mod@S@x,
+                              w = costcoeffw, c = pFBAcoeff))
+      hit <- .gf_fba_cache[[key]]
+      if (!is.null(hit))
+        return(hit)
+      sol <- tryCatch(pfba_highs(mod, costcoeffw = costcoeffw, pFBAcoeff = pFBAcoeff),
+                      error = function(e) cobra::pfbaHeuristic(mod, costcoeffw = costcoeffw, pFBAcoeff = pFBAcoeff))
+      if (.gf_fba_cache_n >= .gf_fba_cache_max) {
+        rm(list = ls(.gf_fba_cache), envir = .gf_fba_cache)
+        .gf_fba_cache_n <<- 0L
+      }
+      .gf_fba_cache[[key]] <- sol
+      .gf_fba_cache_n <<- .gf_fba_cache_n + 1L
+      return(sol)
+    }
+    return(tryCatch(pfba_highs(mod, costcoeffw = costcoeffw, pFBAcoeff = pFBAcoeff),
+                    error = function(e) cobra::pfbaHeuristic(mod, costcoeffw = costcoeffw, pFBAcoeff = pFBAcoeff)))
   }
+  cobra::pfbaHeuristic(mod, costcoeffw = costcoeffw, pFBAcoeff = pFBAcoeff)
 }
 
 .gf_fba_cache <- new.env(parent = emptyenv())
 .gf_fba_cache_n <- 0L
 .gf_fba_cache_max <- 500L
 
-gf_fba <- function(mod) {
-  if (!gf_highs_available())
+gf_fba <- function(mod) {  if (!gf_highs_available())
     return(cobra::fba(mod))
   if (!requireNamespace("rlang", quietly = TRUE))
     return(tryCatch(fba_highs(mod), error = function(e) cobra::fba(mod)))

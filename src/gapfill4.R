@@ -30,8 +30,10 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
   pres.rxns <- gsub("_.*","",pres.rxns)
 
   # Get all reactions (non-duplicates) that are not yet part of the model
-  mseed <- gapseq_fread_cached(paste0(script.dir, "/../dat/seed_reactions_corrected.tsv"), header=T, stringsAsFactors = F)
-  mseed <- mseed[gapseq.status %in% c("approved","corrected")]
+  mseed.full <- gapseq_fread_cached(paste0(script.dir, "/../dat/seed_reactions_corrected.tsv"), header=T, stringsAsFactors = F)
+  if (!"rxn.hash" %in% names(mseed.full))
+    mseed.full[, rxn.hash := generate_rxn_stoich_hash(stoichiometry, reversibility)]
+  mseed <- mseed.full[gapseq.status %in% c("approved","corrected")]
   mseed <- mseed[!(id %in% pres.rxns)]
 
   mseed <- merge(mseed, rxn.weights, by.x = "id", by.y = "seed", all.x = T)
@@ -51,7 +53,6 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
                 rxn.weights = rxn.weights,
                 growth.rate = 0))
   }
-  mseed[, rxn.hash := generate_rxn_stoich_hash(stoichiometry, reversibility)]
   mseed <- mseed[order(rxn.hash,-core.rxn)]
   dupl.rxns <- mseed[duplicated(rxn.hash),id]
   mseed <- mseed[!duplicated(rxn.hash)]

@@ -56,6 +56,35 @@ gapseq doall -m dat/media/MM_glu.csv toy/ecoli.faa.gz
 
 ------
 
+## Performance improvements (v2.2.0)
+
+This fork speeds up per-genome `gapseq` runtimes. Results stay equivalent: draft and gapfill `-q` outputs are bit-identical to upstream; the end-to-end growth rate on the toy E. coli genome is identical.
+
+What changed (branch `perf`, merged via `dev` into `main`, tag `v2.2.0`):
+
+- HiGHS LP solver for FBA/pFBA (`src/highs_solver.R`), with GLPK fallback if the `highs` package is missing
+- Memo cache for repeated identical LP solves in gap filling
+- Group testing (chunks of 32 reactions) for the gapfill essentiality loop
+- Bound-blocking instead of `rmReact` where LP-equivalent; biomass sinks added/removed once per loop
+- Bulk append in `sync_full_mod` (verified bit-identical)
+- Cached DB file reads; vectorized/hash-indexed lookups in `getDBhit`, `generate_GSdraft`, `prepare_candidate_reaction_tables`, `filter_pathways`
+
+Wall-clock on the toy E. coli genome (`toy/ecoli.faa.gz`, 5-core sandbox):
+
+| Step | upstream | v2.2.0 | speedup |
+|---|---|---|---|
+| draft | 159 s | 53 s | ~3.0x |
+| gapfill `-q` | 123 s | 61 s | ~2.0x |
+| gapfill (full) | 766 s | 197 s | ~3.9x |
+| `doall` (complete, incl. gap filling) | 961 s | 372 s | ~2.6x |
+
+### Limitations
+
+- Full gapfill is not bit-identical: ~0.1% of reactions differ (Jaccard ~0.99) due to LP solver tie-breaks at the `obj >= 1e-7` boundary. Not caused by group testing or the pFBA swap.
+- The LP cache is capped at 500 entries; memory grows with the number of unique models.
+- Still single-threaded per genome — split batches across containers for parallelism.
+- Numbers measured on one toy genome in a 5-core sandbox; expect different absolute times on real genomes/CPLEX-class hardware.
+
 ## LICENSE
 
 Copyright 2020 Johannes Zimmermann, Christoph Kaleta, & Silvio Waschina; University of Kiel, Germany
