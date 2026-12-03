@@ -1,5 +1,19 @@
+if (!exists(".gapseq_db_cache", envir = .GlobalEnv)) {
+  assign(".gapseq_db_cache", new.env(parent = emptyenv()), envir = .GlobalEnv)
+  assign("gapseq_fread_cached", function(path, ...) {
+    cache <- get(".gapseq_db_cache", envir = .GlobalEnv)
+    if (!exists(path, envir = cache, inherits = FALSE))
+      assign(path, fread(path, ...), envir = cache)
+    get(path, envir = cache)
+  }, envir = .GlobalEnv)
+}
+
+if (!exists("gf_fba") && exists("script.dir"))
+  source(paste0(script.dir, "/highs_solver.R"))
+
 gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
-                     dummy.weight = 100, script.dir, core.only = FALSE, verbose=verbose, gs.origin = NA, rXg.tab, env = "") {
+                     dummy.weight = 100, script.dir, core.only = FALSE, verbose=verbose, gs.origin = NA, rXg.tab, env = "",
+                     init.obj = NA_real_, init.stat = NA_integer_) {
 
   presRxnWeight <- 0.00001 # Reaction weight for pFBA for reactions already present in model or exchange/demand reactions
 
@@ -16,7 +30,7 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
   pres.rxns <- gsub("_.*","",pres.rxns)
 
   # Get all reactions (non-duplicates) that are not yet part of the model
-  mseed <- fread(paste0(script.dir, "/../dat/seed_reactions_corrected.tsv"), header=T, stringsAsFactors = F)
+  mseed <- gapseq_fread_cached(paste0(script.dir, "/../dat/seed_reactions_corrected.tsv"), header=T, stringsAsFactors = F)
   mseed <- mseed[gapseq.status %in% c("approved","corrected")]
   mseed <- mseed[!(id %in% pres.rxns)]
 
@@ -46,7 +60,8 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
   # If selected then only consider reactions with sequence evidence
   if( core.only ){
     idx <- which( !gsub("_.0$","",mod@react_id) %in% mseed[core.rxn==T,id] & !mod@react_id %in% mod.orig@react_id )
-    mod <- rmReact(mod, react=idx)
+    mod@lowbnd[idx] <- 0
+    mod@uppbnd[idx] <- 0
   }
 
   # Blocking redundant dummy reactions
@@ -55,9 +70,14 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
   mod@lowbnd[red.inds] <- 0
   mod@uppbnd[red.inds] <- 0
 
-  # get initial growth
-  sol <- fba(mod.orig)
-  gr.orig <- sol@obj
+  # get initial growth (reuse caller's FBA result when provided to avoid a duplicate LP solve)
+  if (is.na(init.obj)) {
+    sol <- gf_fba(mod.orig)
+    gr.orig <- sol@obj
+    init.stat <- sol@stat
+  } else {
+    gr.orig <- init.obj
+  }
   if(!is.na(gr.orig) && gr.orig >= min.gr){
     warning("Original model is already able to produce the target compound. Nothing to do...")
     return(list(model = mod.orig.bak,
@@ -65,11 +85,11 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
                 rxn.weights = rxn.weights,
                 growth.rate = 0))
   }
-  if(sol@stat %notin% stat){
+  if(init.stat %notin% stat){
     warning("FBA on original model did not end successfully – solution is infeasibile. Gapfilling will start anyway.")
   }
 
-  sol <- fba(mod)
+  sol <- gf_fba(mod)
   gr.dummy <- sol@obj
   if(sol@stat %notin% stat){
     warning(paste0("Full model is already not able to yield a feasible solution. There's no way to successful gap-filling."))
@@ -100,7 +120,7 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
 
       # otherwise, let's try
       COBRAR_SETTINGS("TOLERANCE",tol_bnd)
-      sol.fba <- pfbaHeuristic(mod, costcoeffw = c.coef.dt$weight,
+      sol.fba <- gf_pfba(mod, costcoeffw = c.coef.dt$weight,
                                pFBAcoeff = pFBAcoeff)
 
 
@@ -109,9 +129,12 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
 
       if(sol.fba@stat %in% stat && flxbm > tol_bnd) {
         # pFBA says its feasible, but let's check if solution is actually valid
-        mod.reduced <- rmReact(mod, react = mod@react_id[which(sol.fba@fluxes == 0)])
-        sol.reduced <- fba(mod.reduced)
-        flxbm.reduced <- sol.reduced@fluxes[which(mod.reduced@obj_coef == 1)]
+        z.flux <- which(sol.fba@fluxes == 0)
+        mod.reduced <- mod
+        mod.reduced@lowbnd[z.flux] <- 0
+        mod.reduced@uppbnd[z.flux] <- 0
+        sol.reduced <- gf_fba(mod.reduced)
+        flxbm.reduced <- sol.reduced@obj
         if(sol.reduced@stat %notin% stat && tol_bnd > min_tol_bnd) {
           tol_bnd <- max(tol_bnd / 2, min_tol_bnd)
           cat("No feasible gap-fill solution found due to numeric issues. Adjusting bound tolerance to",tol_bnd,"\n")
@@ -136,7 +159,7 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
       cat("No feasible gap-fill solution found. Relaxing pFBA coefficient 'c' to",pFBAcoeff,"\n")
     }
   } else {
-    sol.fba <- pfbaHeuristic(mod, costcoeffw = c.coef.dt$weight,
+    sol.fba <- gf_pfba(mod, costcoeffw = c.coef.dt$weight,
                              pFBAcoeff = 1e-3)
   }
 
@@ -168,10 +191,11 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
   }
 
   rel.rxns <- gsub("_.0","",ko.dt[, dummy.rxn])
+  mseed_by_id <- split(mseed, by = "id")
   for(j in rel.rxns) {
-    i <- which(mseed$id==j)
-    mets  <- unlist(str_split(string = mseed[i,compound_ids],pattern = ";"))
-    rxn.info <- str_split(unlist(str_split(string = mseed[i,stoichiometry],pattern = ";")), pattern = ":", simplify = T)
+    mi <- mseed_by_id[[j]]
+    mets  <- unlist(str_split(string = mi$compound_ids, pattern = ";"))
+    rxn.info <- str_split(unlist(str_split(string = mi$stoichiometry, pattern = ";")), pattern = ":", simplify = T)
 
     met.comp   <- rxn.info[,3]
     met.comp.n <- ifelse(met.comp==0,"c0","e0")
@@ -186,8 +210,8 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
     ind <- which(met.name=="" | is.na(met.name))
     met.name[ind] <- met.ids[ind]
 
-    is.rev <- ifelse(mseed[i,reversibility] %in% c("<","="),T,F)
-    only.backwards <- ifelse(mseed[i,reversibility]=="<",T,F)
+    is.rev <- ifelse(mi$reversibility %in% c("<","="),T,F)
+    only.backwards <- ifelse(mi$reversibility=="<",T,F)
 
     ind.notnew.mets <- which(met.ids %in% mod.orig@met_id)
     notnew.mets.names <- mod.orig@met_name[met_pos(mod.orig, met.ids[ind.notnew.mets])]
@@ -203,21 +227,21 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
       gpr.tmp <- ""
 
     mod.orig <- addReact(model = mod.orig,
-                         id = paste0(mseed[i,id],"_c0"),
+                         id = paste0(mi$id,"_c0"),
                          met = met.ids,
                          Scoef = met.scoef,
                          metComp = mod.orig@mod_compart[as.integer(met.comp)+1],
                          ub = ifelse(only.backwards, 0, 1000),
                          lb = ifelse(is.rev, -1000, 0),
-                         reactName = mseed[i, name.x],
+                         reactName = mi$name.x,
                          metName = met.name)
-    mod.orig@react_attr[which(mod.orig@react_id == paste0(mseed[i,id],"_c0")),c("gs.origin","seed")] <- data.frame(gs.origin = gs.origin,
-                                                                                                                   seed = mseed[i,id],
+    mod.orig@react_attr[which(mod.orig@react_id == paste0(mi$id,"_c0")),c("gs.origin","seed")] <- data.frame(gs.origin = gs.origin,
+                                                                                                                   seed = mi$id,
                                                                                                                    stringsAsFactors = F)
-    tmp.id <- mseed[i,id]
+    tmp.id <- mi$id
     if(tmp.id %in% rxn.weights$seed) {
       c.names <- intersect(colnames(rxn.weights), colnames(mod.orig@react_attr))
-      mod.orig@react_attr[which(mod.orig@react_id == paste0(mseed[i,id],"_c0")), c.names] <- rxn.weights[seed == tmp.id, ..c.names]
+    mod.orig@react_attr[which(mod.orig@react_id == paste0(mi$id,"_c0")), c.names] <- rxn.weights[seed == tmp.id, ..c.names]
     }
 
   }
@@ -228,7 +252,7 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
 
   mod.orig <- add_missing_exchanges(mod.orig)
 
-  sol <- fba(mod.orig)
+  sol <- gf_fba(mod.orig)
   if(sol@stat %notin% stat | sol@obj < 1e-7){
     warning(paste0("Final model ", mod.orig@mod_name, " cannot produce enough target even when all candidate reactions are added! obj=", sol@obj, " stat=",sol@stat))
     return(list(model = mod.orig.bak,
@@ -250,36 +274,55 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
   #  print(ko.dt)
 
   obj.val <- gr.orig
-  # Get reaction essentiality & successively remove reactions:
-  # successively remove non-essential gap-fill reactions. Only non-core reactions.
-  dummy.rxn.rm <- c()
-  for(i in 1:nrow(ko.dt[core==FALSE])) {
-    bu.lb <- mod.orig@lowbnd[ko.dt[i,rxn.ind]]
-    bu.ub <- mod.orig@uppbnd[ko.dt[i,rxn.ind]]
-
-    mod.orig@lowbnd[ko.dt[i,rxn.ind]] <- 0
-    mod.orig@uppbnd[ko.dt[i,rxn.ind]] <- 0
-
-    sol <- fba(mod.orig) # feasibility already checked (zero solution is possible)
-    ko.dt[i, ko.obj := sol@obj]
-    obj.val <- sol@obj
-
-    # restore bounds
-    if(is.na(obj.val) || obj.val < min.gr) {
-      ko.dt[i, keep := T]
-      mod.orig@lowbnd[ko.dt[i,rxn.ind]] <- bu.lb
-      mod.orig@uppbnd[ko.dt[i,rxn.ind]] <- bu.ub
+  # Get reaction essentiality & remove non-essential gap-fill reactions (non-core only).
+  # Group testing: candidates are processed in ordered chunks; a chunk whose joint removal
+  # keeps growth >= min.gr is fully removable in one LP solve, otherwise its members are
+  # tested individually in the original order (identical result to the per-reaction loop).
+  nc.idx <- which(ko.dt$core == FALSE)
+  keep.local <- logical(length(nc.idx))
+  st <- new.env(parent = emptyenv())
+  st$mod <- mod.orig
+  chunk <- 32L
+  i <- 1L
+  while (i <= length(nc.idx)) {
+    j <- min(i + chunk - 1L, length(nc.idx))
+    grp <- i:j
+    rxn.ind <- ko.dt$rxn.ind[nc.idx[grp]]
+    bu.lb.all <- st$mod@lowbnd[rxn.ind]
+    bu.ub.all <- st$mod@uppbnd[rxn.ind]
+    st$mod@lowbnd[rxn.ind] <- 0
+    st$mod@uppbnd[rxn.ind] <- 0
+    sol <- gf_fba(st$mod)
+    if (sol@stat %in% stat && !is.na(sol@obj) && sol@obj >= min.gr) {
+      i <- j + 1L  # whole chunk removable; keep blocked
+    } else {
+      st$mod@lowbnd[rxn.ind] <- bu.lb.all
+      st$mod@uppbnd[rxn.ind] <- bu.ub.all
+      for (k in grp) {
+        ri <- ko.dt$rxn.ind[nc.idx[k]]
+        bu.lb <- st$mod@lowbnd[ri]
+        bu.ub <- st$mod@uppbnd[ri]
+        st$mod@lowbnd[ri] <- 0
+        st$mod@uppbnd[ri] <- 0
+        sol <- gf_fba(st$mod)
+        if (sol@stat %notin% stat || is.na(sol@obj) || sol@obj < min.gr) {
+          keep.local[k] <- TRUE
+          st$mod@lowbnd[ri] <- bu.lb
+          st$mod@uppbnd[ri] <- bu.ub
+        }
+      }
+      i <- j + 1L
     }
-    # Remember reactions to be removed from model to be ready for iterative use
-    if(!is.na(obj.val) && obj.val >= min.gr)
-      dummy.rxn.rm <- c(dummy.rxn.rm, ko.dt[i,dummy.rxn])
   }
+  mod.orig <- st$mod
+  ko.dt$keep[nc.idx[keep.local]] <- TRUE
+  dummy.rxn.rm <- ko.dt$dummy.rxn[nc.idx[!keep.local]]
   # Remove reaction from mod.orig if reaction is not needed (obj.val > min.obj.val)
   if( length(dummy.rxn.rm)>0 )
     mod.orig <- rmReact(mod.orig, react = paste0(dummy.rxn.rm,"_c0"))
 
   rxns.added <- gsub("_.0","",ko.dt[keep==T | core==T,dummy.rxn])
-  sol <- fba(mod.orig)
+  sol <- gf_fba(mod.orig)
   if(sol@stat %notin% stat){
     stop(paste0("Final model cannot grow (status=", sol@stat, "). Something is terribly wrong!"))
     return(list(model = mod.orig.bak,
@@ -303,22 +346,42 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
 }
 
 sync_full_mod <- function(draft.mod, full.mod) {
-  # 1. add Reactions of draft, which are not part of full model, to full model
+  # 1. add Reactions of draft, which are not part of full model, to full model (bulk append)
   trans.rxns <- draft.mod@react_id[!(draft.mod@react_id %in% full.mod@react_id)]
-  rind.d <- which(draft.mod@react_id %in% trans.rxns)
-  for(i in rind.d) {
-    metind <- which(draft.mod@S[,i]!=0)
-    full.mod <- addReact(model = full.mod,
-                         id = draft.mod@react_id[i],
-                         met = draft.mod@met_id[metind],
-                         Scoef = draft.mod@S[metind,i],
-                         lb = draft.mod@lowbnd[i],
-                         ub = draft.mod@uppbnd[i],
-                         obj = draft.mod@obj_coef[i],
-                         reactName = draft.mod@react_name[i],
-                         metName = draft.mod@met_name[metind],
-                         metComp = draft.mod@met_comp[metind]
-    )
+  if (length(trans.rxns) > 0) {
+    rind.d <- which(draft.mod@react_id %in% trans.rxns)
+    mind.m <- which(!(draft.mod@met_id %in% full.mod@met_id))
+    if (length(mind.m) > 0) {
+      full.mod@S <- rbind(full.mod@S, Matrix(0, nrow = length(mind.m), ncol = ncol(full.mod@S), sparse = TRUE))
+      full.mod@met_id   <- c(full.mod@met_id,   draft.mod@met_id[mind.m])
+      full.mod@met_name <- c(full.mod@met_name, draft.mod@met_name[mind.m])
+      full.mod@met_comp <- c(full.mod@met_comp, draft.mod@met_comp[mind.m])
+      full.mod@met_attr <- rbind(full.mod@met_attr,
+                                 draft.mod@met_attr[mind.m, colnames(full.mod@met_attr), drop = FALSE])
+    }
+    mr <- match(draft.mod@met_id, full.mod@met_id)
+    newS <- Matrix(0, nrow = nrow(full.mod@S), ncol = length(rind.d), sparse = TRUE)
+    newS[mr, ] <- draft.mod@S[, rind.d, drop = FALSE]
+    full.mod@S          <- cbind(full.mod@S, newS)
+    full.mod@react_id   <- c(full.mod@react_id,   draft.mod@react_id[rind.d])
+    full.mod@react_name <- c(full.mod@react_name, draft.mod@react_name[rind.d])
+    full.mod@lowbnd     <- c(full.mod@lowbnd,     draft.mod@lowbnd[rind.d])
+    full.mod@uppbnd     <- c(full.mod@uppbnd,     draft.mod@uppbnd[rind.d])
+    full.mod@obj_coef   <- c(full.mod@obj_coef,   draft.mod@obj_coef[rind.d])
+    full.mod@react_comp <- c(full.mod@react_comp, draft.mod@react_comp[rind.d])
+    full.mod@react_attr <- rbind(full.mod@react_attr,
+                                 draft.mod@react_attr[rind.d, colnames(full.mod@react_attr), drop = FALSE])
+    if (ncol(full.mod@subSys) == 0) {
+      full.mod@subSys <- rbind(full.mod@subSys, Matrix(FALSE, nrow = length(rind.d), ncol = 0, sparse = TRUE))
+    } else {
+      ss <- draft.mod@subSys[rind.d, , drop = FALSE]
+      common <- intersect(colnames(full.mod@subSys), colnames(ss))
+      full.mod@subSys <- rbind(full.mod@subSys[, common, drop = FALSE], ss[, common, drop = FALSE])
+    }
+    if (any(nchar(draft.mod@gprRules[rind.d]) > 0)) {
+      full.mod@gprRules <- c(full.mod@gprRules, draft.mod@gprRules[rind.d])
+      full.mod@genes    <- union(full.mod@genes, draft.mod@genes)
+    }
   }
 
   # 2. Apply the same exchange constraints
