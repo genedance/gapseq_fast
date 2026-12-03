@@ -128,6 +128,7 @@ env <- env[env %in% c("","highH2")] # Filter for currently supported environment
 # Little helpers
 source(paste0(script.dir,"/add_missing_exRxns.R"))
 source(paste0(script.dir,"/constrain.model.R"))
+source(paste0(script.dir,"/highs_solver.R"))
 source(paste0(script.dir,"/gapfill4.R"))
 source(paste0(script.dir,"/generate_rxn_stoich_hash.R"))
 source(paste0(script.dir,"/get_gene_logic_string.R"))
@@ -329,7 +330,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
       rm.sink = FALSE
     mod.fill2  <- add_met_sink(mod.fill2, target.new, obj = 1)
 
-    sol <- fba(mod.fill2)
+    sol <- gf_fba(mod.fill2)
 
     if(sol@stat %in% stat & sol@obj >= 1e-6){
       mod.fill2@obj_coef <- rep(0,react_num(mod.fill2))
@@ -347,7 +348,9 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
                                   verbose=verbose,
                                   gs.origin = 2,
                                   rXg.tab = rXg.tab,
-                                  env = env) ))
+                                  env = env,
+                                  init.obj = sol@obj,
+                                  init.stat = sol@stat) ))
       new.reactions <- mod.fill2.lst$rxns.added
       if( length(new.reactions) > 0 ){
         if( verbose ) cat("Added reactions:", new.reactions, "\n")
@@ -369,7 +372,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
   cat("\rGapfill summary:\n")
   cat("Filled components:    ",mod.fill2.counter, "(",paste(mod.fill2.names, collapse = ","),")\n")
   cat("Added reactions:      ",length(mod.fill2@react_id[!grepl("^EX_|^DM",mod.fill2@react_id) & mod.fill2@react_id %notin% mod.fill1@react_id]),"\n")
-  cat("Final growth rate:    ",fba(mod.fill2)@obj,"\n")
+  cat("Final growth rate:    ",gf_fba(mod.fill2)@obj,"\n")
 
 
   media2 <- fread(paste0(script.dir,"/../dat/media/MM_glu.csv")) # load minimal medium and add available carbon sources
@@ -421,7 +424,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
       rm.sink = FALSE
     mod.fill2  <- add_met_sink(mod.fill2, target.new, obj = 1)
 
-    sol <- fba(mod.fill2)
+    sol <- gf_fba(mod.fill2)
 
     if(sol@stat %in% stat & sol@obj >= 1e-6){
       mod.fill2@obj_coef <- rep(0,react_num(mod.fill2))
@@ -439,7 +442,9 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
                                   verbose=verbose,
                                   gs.origin = 2,
                                   rXg.tab = rXg.tab,
-                                  env = env) ))
+                                  env = env,
+                                  init.obj = sol@obj,
+                                  init.stat = sol@stat) ))
       new.reactions <- mod.fill2.lst$rxns.added
       if( length(new.reactions) > 0 ){
         if( verbose ) cat("Added reactions:", new.reactions, "\n")
@@ -461,7 +466,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
   cat("\rGapfill summary:\n")
   cat("Filled components:    ",mod.fill2.counter, "(",paste(mod.fill2.names, collapse = ","),")\n")
   cat("Added reactions:      ",length(mod.fill2@react_id[!grepl("^EX_|^DM",mod.fill2@react_id) & mod.fill2@react_id %notin% mod.fill1@react_id]),"\n")
-  cat("Final growth rate:    ",fba(mod.fill2)@obj,"\n")
+  cat("Final growth rate:    ",gf_fba(mod.fill2)@obj,"\n")
 
 
 
@@ -536,7 +541,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
       # constrain model
       mod.fill3 <- constrain.model(mod.fill3, media = media)
 
-      sol <- fba(mod.fill3)
+      sol <- gf_fba(mod.fill3)
 
       if(sol@stat %in% stat & sol@obj >= 1e-7){
         #mod.fill3@obj_coef <- rep(0,react_nummod.fill3))
@@ -554,7 +559,9 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
                                                             verbose=verbose,
                                                             gs.origin = 3,
                                                             rXg.tab = rXg.tab,
-                                                            env = env) ))
+                                                            env = env,
+                                  init.obj = sol@obj,
+                                  init.stat = sol@stat) ))
         src.status <- mod.fill3.lst$growth.rate >= 1e-7
         new.reactions <- mod.fill3.lst$rxns.added
         if( length(new.reactions) > 0 ){
@@ -578,7 +585,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
     cat("\rGapfill summary:\n")
     cat("Filled components:    ",mod.fill3.counter, "(",paste(mod.fill3.names, collapse = ","),")\n")
     cat("Added reactions:      ",length(mod.fill3@react_id[!grepl("^EX_|^DM",mod.fill3@react_id) & mod.fill3@react_id %notin% mod.fill2@react_id]),"\n")
-    cat("Final growth rate:    ",fba(mod.fill3)@obj,"\n")
+    cat("Final growth rate:    ",gf_fba(mod.fill3)@obj,"\n")
   }
 
 
@@ -624,7 +631,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
       mod.fill4@obj_coef <- rep(0,react_num(mod.fill4))
       mod.fill4 <- changeObjFunc(mod.fill4, react=src.id, obj_coef=1)
 
-      sol <- fba(mod.fill4)
+      sol <- gf_fba(mod.fill4)
 
       if(sol@stat %in% stat & sol@obj >= 1e-7){
         #mod.fill4@obj_coef <- rep(0,react_num(mod.fill4))
@@ -642,7 +649,9 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
                                                             verbose=verbose,
                                                             gs.origin = 4,
                                                             rXg.tab = rXg.tab,
-                                                            env = env) ))
+                                                            env = env,
+                                  init.obj = sol@obj,
+                                  init.stat = sol@stat) ))
         src.status <- mod.fill4.lst$growth.rate >= 1e-7
         new.reactions <- mod.fill4.lst$rxns.added
         if( length(new.reactions) > 0 ){

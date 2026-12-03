@@ -8,8 +8,12 @@ if (!exists(".gapseq_db_cache", envir = .GlobalEnv)) {
   }, envir = .GlobalEnv)
 }
 
+if (!exists("gf_fba") && exists("script.dir"))
+  source(paste0(script.dir, "/highs_solver.R"))
+
 gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
-                     dummy.weight = 100, script.dir, core.only = FALSE, verbose=verbose, gs.origin = NA, rXg.tab, env = "") {
+                     dummy.weight = 100, script.dir, core.only = FALSE, verbose=verbose, gs.origin = NA, rXg.tab, env = "",
+                     init.obj = NA_real_, init.stat = NA_integer_) {
 
   presRxnWeight <- 0.00001 # Reaction weight for pFBA for reactions already present in model or exchange/demand reactions
 
@@ -65,9 +69,14 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
   mod@lowbnd[red.inds] <- 0
   mod@uppbnd[red.inds] <- 0
 
-  # get initial growth
-  sol <- fba(mod.orig)
-  gr.orig <- sol@obj
+  # get initial growth (reuse caller's FBA result when provided to avoid a duplicate LP solve)
+  if (is.na(init.obj)) {
+    sol <- gf_fba(mod.orig)
+    gr.orig <- sol@obj
+    init.stat <- sol@stat
+  } else {
+    gr.orig <- init.obj
+  }
   if(!is.na(gr.orig) && gr.orig >= min.gr){
     warning("Original model is already able to produce the target compound. Nothing to do...")
     return(list(model = mod.orig.bak,
@@ -75,11 +84,11 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
                 rxn.weights = rxn.weights,
                 growth.rate = 0))
   }
-  if(sol@stat %notin% stat){
+  if(init.stat %notin% stat){
     warning("FBA on original model did not end successfully – solution is infeasibile. Gapfilling will start anyway.")
   }
 
-  sol <- fba(mod)
+  sol <- gf_fba(mod)
   gr.dummy <- sol@obj
   if(sol@stat %notin% stat){
     warning(paste0("Full model is already not able to yield a feasible solution. There's no way to successful gap-filling."))
@@ -120,7 +129,7 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
       if(sol.fba@stat %in% stat && flxbm > tol_bnd) {
         # pFBA says its feasible, but let's check if solution is actually valid
         mod.reduced <- rmReact(mod, react = mod@react_id[which(sol.fba@fluxes == 0)])
-        sol.reduced <- fba(mod.reduced)
+        sol.reduced <- gf_fba(mod.reduced)
         flxbm.reduced <- sol.reduced@fluxes[which(mod.reduced@obj_coef == 1)]
         if(sol.reduced@stat %notin% stat && tol_bnd > min_tol_bnd) {
           tol_bnd <- max(tol_bnd / 2, min_tol_bnd)
@@ -239,7 +248,7 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
 
   mod.orig <- add_missing_exchanges(mod.orig)
 
-  sol <- fba(mod.orig)
+  sol <- gf_fba(mod.orig)
   if(sol@stat %notin% stat | sol@obj < 1e-7){
     warning(paste0("Final model ", mod.orig@mod_name, " cannot produce enough target even when all candidate reactions are added! obj=", sol@obj, " stat=",sol@stat))
     return(list(model = mod.orig.bak,
@@ -261,36 +270,55 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
   #  print(ko.dt)
 
   obj.val <- gr.orig
-  # Get reaction essentiality & successively remove reactions:
-  # successively remove non-essential gap-fill reactions. Only non-core reactions.
-  dummy.rxn.rm <- c()
-  for(i in 1:nrow(ko.dt[core==FALSE])) {
-    bu.lb <- mod.orig@lowbnd[ko.dt[i,rxn.ind]]
-    bu.ub <- mod.orig@uppbnd[ko.dt[i,rxn.ind]]
-
-    mod.orig@lowbnd[ko.dt[i,rxn.ind]] <- 0
-    mod.orig@uppbnd[ko.dt[i,rxn.ind]] <- 0
-
-    sol <- fba(mod.orig) # feasibility already checked (zero solution is possible)
-    ko.dt[i, ko.obj := sol@obj]
-    obj.val <- sol@obj
-
-    # restore bounds
-    if(is.na(obj.val) || obj.val < min.gr) {
-      ko.dt[i, keep := T]
-      mod.orig@lowbnd[ko.dt[i,rxn.ind]] <- bu.lb
-      mod.orig@uppbnd[ko.dt[i,rxn.ind]] <- bu.ub
+  # Get reaction essentiality & remove non-essential gap-fill reactions (non-core only).
+  # Group testing: candidates are processed in ordered chunks; a chunk whose joint removal
+  # keeps growth >= min.gr is fully removable in one LP solve, otherwise its members are
+  # tested individually in the original order (identical result to the per-reaction loop).
+  nc.idx <- which(ko.dt$core == FALSE)
+  keep.local <- logical(length(nc.idx))
+  st <- new.env(parent = emptyenv())
+  st$mod <- mod.orig
+  chunk <- 32L
+  i <- 1L
+  while (i <= length(nc.idx)) {
+    j <- min(i + chunk - 1L, length(nc.idx))
+    grp <- i:j
+    rxn.ind <- ko.dt$rxn.ind[nc.idx[grp]]
+    bu.lb.all <- st$mod@lowbnd[rxn.ind]
+    bu.ub.all <- st$mod@uppbnd[rxn.ind]
+    st$mod@lowbnd[rxn.ind] <- 0
+    st$mod@uppbnd[rxn.ind] <- 0
+    sol <- gf_fba(st$mod)
+    if (sol@stat %in% stat && !is.na(sol@obj) && sol@obj >= min.gr) {
+      i <- j + 1L  # whole chunk removable; keep blocked
+    } else {
+      st$mod@lowbnd[rxn.ind] <- bu.lb.all
+      st$mod@uppbnd[rxn.ind] <- bu.ub.all
+      for (k in grp) {
+        ri <- ko.dt$rxn.ind[nc.idx[k]]
+        bu.lb <- st$mod@lowbnd[ri]
+        bu.ub <- st$mod@uppbnd[ri]
+        st$mod@lowbnd[ri] <- 0
+        st$mod@uppbnd[ri] <- 0
+        sol <- gf_fba(st$mod)
+        if (sol@stat %notin% stat || is.na(sol@obj) || sol@obj < min.gr) {
+          keep.local[k] <- TRUE
+          st$mod@lowbnd[ri] <- bu.lb
+          st$mod@uppbnd[ri] <- bu.ub
+        }
+      }
+      i <- j + 1L
     }
-    # Remember reactions to be removed from model to be ready for iterative use
-    if(!is.na(obj.val) && obj.val >= min.gr)
-      dummy.rxn.rm <- c(dummy.rxn.rm, ko.dt[i,dummy.rxn])
   }
+  mod.orig <- st$mod
+  ko.dt$keep[nc.idx[keep.local]] <- TRUE
+  dummy.rxn.rm <- ko.dt$dummy.rxn[nc.idx[!keep.local]]
   # Remove reaction from mod.orig if reaction is not needed (obj.val > min.obj.val)
   if( length(dummy.rxn.rm)>0 )
     mod.orig <- rmReact(mod.orig, react = paste0(dummy.rxn.rm,"_c0"))
 
   rxns.added <- gsub("_.0","",ko.dt[keep==T | core==T,dummy.rxn])
-  sol <- fba(mod.orig)
+  sol <- gf_fba(mod.orig)
   if(sol@stat %notin% stat){
     stop(paste0("Final model cannot grow (status=", sol@stat, "). Something is terribly wrong!"))
     return(list(model = mod.orig.bak,
