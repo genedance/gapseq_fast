@@ -120,7 +120,7 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
 
       # otherwise, let's try
       COBRAR_SETTINGS("TOLERANCE",tol_bnd)
-      sol.fba <- pfbaHeuristic(mod, costcoeffw = c.coef.dt$weight,
+      sol.fba <- gf_pfba(mod, costcoeffw = c.coef.dt$weight,
                                pFBAcoeff = pFBAcoeff)
 
 
@@ -159,7 +159,7 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
       cat("No feasible gap-fill solution found. Relaxing pFBA coefficient 'c' to",pFBAcoeff,"\n")
     }
   } else {
-    sol.fba <- pfbaHeuristic(mod, costcoeffw = c.coef.dt$weight,
+    sol.fba <- gf_pfba(mod, costcoeffw = c.coef.dt$weight,
                              pFBAcoeff = 1e-3)
   }
 
@@ -346,22 +346,42 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
 }
 
 sync_full_mod <- function(draft.mod, full.mod) {
-  # 1. add Reactions of draft, which are not part of full model, to full model
+  # 1. add Reactions of draft, which are not part of full model, to full model (bulk append)
   trans.rxns <- draft.mod@react_id[!(draft.mod@react_id %in% full.mod@react_id)]
-  rind.d <- which(draft.mod@react_id %in% trans.rxns)
-  for(i in rind.d) {
-    metind <- which(draft.mod@S[,i]!=0)
-    full.mod <- addReact(model = full.mod,
-                         id = draft.mod@react_id[i],
-                         met = draft.mod@met_id[metind],
-                         Scoef = draft.mod@S[metind,i],
-                         lb = draft.mod@lowbnd[i],
-                         ub = draft.mod@uppbnd[i],
-                         obj = draft.mod@obj_coef[i],
-                         reactName = draft.mod@react_name[i],
-                         metName = draft.mod@met_name[metind],
-                         metComp = draft.mod@met_comp[metind]
-    )
+  if (length(trans.rxns) > 0) {
+    rind.d <- which(draft.mod@react_id %in% trans.rxns)
+    mind.m <- which(!(draft.mod@met_id %in% full.mod@met_id))
+    if (length(mind.m) > 0) {
+      full.mod@S <- rbind(full.mod@S, Matrix(0, nrow = length(mind.m), ncol = ncol(full.mod@S), sparse = TRUE))
+      full.mod@met_id   <- c(full.mod@met_id,   draft.mod@met_id[mind.m])
+      full.mod@met_name <- c(full.mod@met_name, draft.mod@met_name[mind.m])
+      full.mod@met_comp <- c(full.mod@met_comp, draft.mod@met_comp[mind.m])
+      full.mod@met_attr <- rbind(full.mod@met_attr,
+                                 draft.mod@met_attr[mind.m, colnames(full.mod@met_attr), drop = FALSE])
+    }
+    mr <- match(draft.mod@met_id, full.mod@met_id)
+    newS <- Matrix(0, nrow = nrow(full.mod@S), ncol = length(rind.d), sparse = TRUE)
+    newS[mr, ] <- draft.mod@S[, rind.d, drop = FALSE]
+    full.mod@S          <- cbind(full.mod@S, newS)
+    full.mod@react_id   <- c(full.mod@react_id,   draft.mod@react_id[rind.d])
+    full.mod@react_name <- c(full.mod@react_name, draft.mod@react_name[rind.d])
+    full.mod@lowbnd     <- c(full.mod@lowbnd,     draft.mod@lowbnd[rind.d])
+    full.mod@uppbnd     <- c(full.mod@uppbnd,     draft.mod@uppbnd[rind.d])
+    full.mod@obj_coef   <- c(full.mod@obj_coef,   draft.mod@obj_coef[rind.d])
+    full.mod@react_comp <- c(full.mod@react_comp, draft.mod@react_comp[rind.d])
+    full.mod@react_attr <- rbind(full.mod@react_attr,
+                                 draft.mod@react_attr[rind.d, colnames(full.mod@react_attr), drop = FALSE])
+    if (ncol(full.mod@subSys) == 0) {
+      full.mod@subSys <- rbind(full.mod@subSys, Matrix(FALSE, nrow = length(rind.d), ncol = 0, sparse = TRUE))
+    } else {
+      ss <- draft.mod@subSys[rind.d, , drop = FALSE]
+      common <- intersect(colnames(full.mod@subSys), colnames(ss))
+      full.mod@subSys <- rbind(full.mod@subSys[, common, drop = FALSE], ss[, common, drop = FALSE])
+    }
+    if (any(nchar(draft.mod@gprRules[rind.d]) > 0)) {
+      full.mod@gprRules <- c(full.mod@gprRules, draft.mod@gprRules[rind.d])
+      full.mod@genes    <- union(full.mod@genes, draft.mod@genes)
+    }
   }
 
   # 2. Apply the same exchange constraints
