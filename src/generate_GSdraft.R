@@ -164,6 +164,11 @@ build_draft_model_from_blast_results <- function(blast.res, transporter.res, bio
                                   colnames(dt_seed_single_and_there))
 
   mod <- addSubsystem(mod, subsys_unique)
+
+  # pre-split lookup tables to avoid full-table scans inside the reaction loop
+  dtg_by_seed <- split(dt_genes[rm == F & bitscore >= high.evi.rxn.BS, .(seed, complex, gene)], by = "seed")
+  dts_by_seed <- split(dt_subsys[, .(seed, pathway)], by = "seed")
+
   for(i in (1:nrow(mseed))) {
     cat("\r",i,"/",nrow(mseed))
     rxn.info <- str_split(unlist(str_split(string = mseed[i,stoichiometry],pattern = ";")), pattern = ":", simplify = T)
@@ -189,8 +194,13 @@ build_draft_model_from_blast_results <- function(blast.res, transporter.res, bio
       met.name[ind.notnew.mets] <- NA_character_
 
     # get reaction-associated stretches of DNA
-    dtg.tmp <- dt_genes[seed == mseed[i,id] & bitscore >= high.evi.rxn.BS & rm == F, .(complex,gene)]
-    setorder(dtg.tmp, gene) # ensure gene name order
+    dtg.tmp <- dtg_by_seed[[mseed[i,id]]]
+    if (is.null(dtg.tmp)) {
+      dtg.tmp <- dt_genes[0, .(complex,gene)]
+    } else {
+      dtg.tmp <- dtg.tmp[, .(complex,gene)]
+      setorder(dtg.tmp, gene) # ensure gene name order
+    }
     #if("Subunit undefined" %in% dtg.tmp$complex & !all(dtg.tmp$complex == "Subunit undefined")){
     #  dtg.tmp <- dtg.tmp[complex != "Subunit undefined"] # do not consider undefined subunits for gpr when defined subunits were found
     #}
@@ -201,8 +211,8 @@ build_draft_model_from_blast_results <- function(blast.res, transporter.res, bio
     }
 
     # get reaction-associated subsystems
-    dts.tmp <- dt_subsys[seed == mseed[i,id], pathway]
-    dts.tmp <- unique(dts.tmp)
+    dts.tmp <- dts_by_seed[[mseed[i,id]]]
+    dts.tmp <- if (is.null(dts.tmp)) character(0) else unique(dts.tmp$pathway)
 
     mod <- addReact(model = mod,
                     id = paste0(mseed[i,id],"_c0"),

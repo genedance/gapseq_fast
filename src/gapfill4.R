@@ -1,3 +1,13 @@
+if (!exists(".gapseq_db_cache", envir = .GlobalEnv)) {
+  assign(".gapseq_db_cache", new.env(parent = emptyenv()), envir = .GlobalEnv)
+  assign("gapseq_fread_cached", function(path, ...) {
+    cache <- get(".gapseq_db_cache", envir = .GlobalEnv)
+    if (!exists(path, envir = cache, inherits = FALSE))
+      assign(path, fread(path, ...), envir = cache)
+    get(path, envir = cache)
+  }, envir = .GlobalEnv)
+}
+
 gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
                      dummy.weight = 100, script.dir, core.only = FALSE, verbose=verbose, gs.origin = NA, rXg.tab, env = "") {
 
@@ -16,7 +26,7 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
   pres.rxns <- gsub("_.*","",pres.rxns)
 
   # Get all reactions (non-duplicates) that are not yet part of the model
-  mseed <- fread(paste0(script.dir, "/../dat/seed_reactions_corrected.tsv"), header=T, stringsAsFactors = F)
+  mseed <- gapseq_fread_cached(paste0(script.dir, "/../dat/seed_reactions_corrected.tsv"), header=T, stringsAsFactors = F)
   mseed <- mseed[gapseq.status %in% c("approved","corrected")]
   mseed <- mseed[!(id %in% pres.rxns)]
 
@@ -168,10 +178,11 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
   }
 
   rel.rxns <- gsub("_.0","",ko.dt[, dummy.rxn])
+  mseed_by_id <- split(mseed, by = "id")
   for(j in rel.rxns) {
-    i <- which(mseed$id==j)
-    mets  <- unlist(str_split(string = mseed[i,compound_ids],pattern = ";"))
-    rxn.info <- str_split(unlist(str_split(string = mseed[i,stoichiometry],pattern = ";")), pattern = ":", simplify = T)
+    mi <- mseed_by_id[[j]]
+    mets  <- unlist(str_split(string = mi$compound_ids, pattern = ";"))
+    rxn.info <- str_split(unlist(str_split(string = mi$stoichiometry, pattern = ";")), pattern = ":", simplify = T)
 
     met.comp   <- rxn.info[,3]
     met.comp.n <- ifelse(met.comp==0,"c0","e0")
@@ -186,8 +197,8 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
     ind <- which(met.name=="" | is.na(met.name))
     met.name[ind] <- met.ids[ind]
 
-    is.rev <- ifelse(mseed[i,reversibility] %in% c("<","="),T,F)
-    only.backwards <- ifelse(mseed[i,reversibility]=="<",T,F)
+    is.rev <- ifelse(mi$reversibility %in% c("<","="),T,F)
+    only.backwards <- ifelse(mi$reversibility=="<",T,F)
 
     ind.notnew.mets <- which(met.ids %in% mod.orig@met_id)
     notnew.mets.names <- mod.orig@met_name[met_pos(mod.orig, met.ids[ind.notnew.mets])]
@@ -203,21 +214,21 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
       gpr.tmp <- ""
 
     mod.orig <- addReact(model = mod.orig,
-                         id = paste0(mseed[i,id],"_c0"),
+                         id = paste0(mi$id,"_c0"),
                          met = met.ids,
                          Scoef = met.scoef,
                          metComp = mod.orig@mod_compart[as.integer(met.comp)+1],
                          ub = ifelse(only.backwards, 0, 1000),
                          lb = ifelse(is.rev, -1000, 0),
-                         reactName = mseed[i, name.x],
+                         reactName = mi$name.x,
                          metName = met.name)
-    mod.orig@react_attr[which(mod.orig@react_id == paste0(mseed[i,id],"_c0")),c("gs.origin","seed")] <- data.frame(gs.origin = gs.origin,
-                                                                                                                   seed = mseed[i,id],
+    mod.orig@react_attr[which(mod.orig@react_id == paste0(mi$id,"_c0")),c("gs.origin","seed")] <- data.frame(gs.origin = gs.origin,
+                                                                                                                   seed = mi$id,
                                                                                                                    stringsAsFactors = F)
-    tmp.id <- mseed[i,id]
+    tmp.id <- mi$id
     if(tmp.id %in% rxn.weights$seed) {
       c.names <- intersect(colnames(rxn.weights), colnames(mod.orig@react_attr))
-      mod.orig@react_attr[which(mod.orig@react_id == paste0(mseed[i,id],"_c0")), c.names] <- rxn.weights[seed == tmp.id, ..c.names]
+    mod.orig@react_attr[which(mod.orig@react_id == paste0(mi$id,"_c0")), c.names] <- rxn.weights[seed == tmp.id, ..c.names]
     }
 
   }

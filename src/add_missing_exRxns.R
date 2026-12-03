@@ -1,3 +1,13 @@
+if (!exists(".gapseq_db_cache", envir = .GlobalEnv)) {
+  assign(".gapseq_db_cache", new.env(parent = emptyenv()), envir = .GlobalEnv)
+  assign("gapseq_fread_cached", function(path, ...) {
+    cache <- get(".gapseq_db_cache", envir = .GlobalEnv)
+    if (!exists(path, envir = cache, inherits = FALSE))
+      assign(path, fread(path, ...), envir = cache)
+    get(path, envir = cache)
+  }, envir = .GlobalEnv)
+}
+
 add_missing_exchanges <- function(mod, ub = 1000) {
   ex.mets.ind  <- which(mod@met_comp==mod@mod_compart[2])
   ex.mets.ids  <- mod@met_id[ex.mets.ind]
@@ -78,7 +88,7 @@ add_missing_diffusion <- function(mod, ub = 1000){
     rxndb.path <- paste0(script.dir, "/dat/diffusion_mets.tsv")
   }
   #rxndb.path <- str_replace_all(rxndb.path, "/src","")
-  diff.mets <- fread(rxndb.path, header=T, stringsAsFactors = F)
+  diff.mets <- gapseq_fread_cached(rxndb.path, header=T, stringsAsFactors = F)
   mod <- add_reaction_from_db(mod, react = diff.mets$diffrxn, gs.origin = 8)
   mod <- add_missing_exchanges(mod)
   
@@ -93,7 +103,7 @@ add_reaction_from_db <- function(mod, react, gs.origin = NA) {
   }
 
   #rxndb.path <- str_replace_all(rxndb.path, "/src","")
-  mseed <- fread(rxndb.path, header=T, stringsAsFactors = F)
+  mseed <- gapseq_fread_cached(rxndb.path, header=T, stringsAsFactors = F)
   mseed <- mseed[gapseq.status %in% c("approved","corrected")]
   mseed <- mseed[order(id)]
   mseed <- mseed[id %in% react]

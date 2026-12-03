@@ -28,18 +28,20 @@ prepare_candidate_reaction_tables <- function(blast.res, transporter.res, high.e
     ec2 <- paste0("(^|/)",ec2,"($|/)")
 
     rm.ids <- c()
-    all_cont <- unique(dt$stitle)
-    all_cont <- all_cont[all_cont != ""]
-    for(i_cont in all_cont) {
-      if(any(grepl(ec1,dt[stitle == i_cont, ec])) & any(grepl(ec2,dt[stitle == i_cont, ec]))) {
+    hit1 <- grepl(ec1, dt$ec) & !is.na(dt$bitscore)
+    hit2 <- grepl(ec2, dt$ec) & !is.na(dt$bitscore)
+    stitle_idx <- split(seq_len(nrow(dt)), dt$stitle)
+    for(i_cont in names(stitle_idx)) {
+      if(i_cont == "" || is.na(i_cont)) next
+      cont.ids <- stitle_idx[[i_cont]]
+      one.hits.id <- cont.ids[hit1[cont.ids]]
+      two.hits.id <- cont.ids[hit2[cont.ids]]
+      if(length(one.hits.id) > 0 & length(two.hits.id) > 0) {
 
-        one.hits.id <- which(grepl(ec1,dt[, ec]) & !is.na(dt$bitscore) & dt$stitle == i_cont)
-        two.hits.id <- which(grepl(ec2,dt[, ec]) & !is.na(dt$bitscore) & dt$stitle == i_cont)
-
-        oneIR <- IRanges(start = apply(dt[one.hits.id,.(sstart,send)],1,min),
-                                  end   = apply(dt[one.hits.id,.(sstart,send)],1,max))
-        twoIR <- IRanges(start = apply(dt[two.hits.id,.(sstart,send)],1,min),
-                                  end   = apply(dt[two.hits.id,.(sstart,send)],1,max))
+        oneIR <- IRanges(start = pmin(dt[one.hits.id, sstart], dt[one.hits.id, send]),
+                         end   = pmax(dt[one.hits.id, sstart], dt[one.hits.id, send]))
+        twoIR <- IRanges(start = pmin(dt[two.hits.id, sstart], dt[two.hits.id, send]),
+                         end   = pmax(dt[two.hits.id, sstart], dt[two.hits.id, send]))
 
         tmp_ol  <- findOverlaps(oneIR, twoIR)
         tmp_olw <- pintersect(oneIR[tmp_ol@from],twoIR[tmp_ol@to])
@@ -53,8 +55,6 @@ prepare_candidate_reaction_tables <- function(blast.res, transporter.res, high.e
                             ol  = tmp_olw@width)
         dt_ol[, ols := ol / ((l.i + l.j)/2)]
         dt_ol <- dt_ol[ols > 0.2]
-        dt_ol[order(i, -b.j)]
-        dt_ol[order(j, -b.i)]
 
         rm.ids <- c(rm.ids, unique(two.hits.id[dt_ol[b.i > max(dt[two.hits.id, bitscore]), j]]))
         rm.ids <- c(rm.ids, unique(one.hits.id[dt_ol[b.j > max(dt[one.hits.id, bitscore]), i]]))
@@ -68,18 +68,20 @@ prepare_candidate_reaction_tables <- function(blast.res, transporter.res, high.e
 
   resolve_common_TC_conflicts <- function(tc1, tc2, dt) {
     rm.ids <- c()
-    all_cont <- unique(dt$stitle)
-    all_cont <- all_cont[all_cont != ""]
-    for(i_cont in all_cont) {
-      if(tc1 %in% dt[stitle == i_cont]$tc & tc2 %in% dt[stitle == i_cont]$tc) {
+    hit1 <- dt$tc == tc1 & !is.na(dt$bitscore)
+    hit2 <- dt$tc == tc2 & !is.na(dt$bitscore)
+    stitle_idx <- split(seq_len(nrow(dt)), dt$stitle)
+    for(i_cont in names(stitle_idx)) {
+      if(i_cont == "" || is.na(i_cont)) next
+      cont.ids <- stitle_idx[[i_cont]]
+      one.hits.id <- cont.ids[hit1[cont.ids]]
+      two.hits.id <- cont.ids[hit2[cont.ids]]
+      if(length(one.hits.id) > 0 & length(two.hits.id) > 0) {
 
-        one.hits.id <- which(dt$tc == tc1 & !is.na(dt$bitscore) & dt$stitle == i_cont)
-        two.hits.id <- which(dt$tc == tc2 & !is.na(dt$bitscore) & dt$stitle == i_cont)
-
-        oneIR <- IRanges(start = apply(dt[one.hits.id,.(sstart,send)],1,min),
-                         end   = apply(dt[one.hits.id,.(sstart,send)],1,max))
-        twoIR <- IRanges(start = apply(dt[two.hits.id,.(sstart,send)],1,min),
-                         end   = apply(dt[two.hits.id,.(sstart,send)],1,max))
+        oneIR <- IRanges(start = pmin(dt[one.hits.id, sstart], dt[one.hits.id, send]),
+                         end   = pmax(dt[one.hits.id, sstart], dt[one.hits.id, send]))
+        twoIR <- IRanges(start = pmin(dt[two.hits.id, sstart], dt[two.hits.id, send]),
+                         end   = pmax(dt[two.hits.id, sstart], dt[two.hits.id, send]))
 
         tmp_ol  <- findOverlaps(oneIR, twoIR)
         tmp_olw <- pintersect(oneIR[tmp_ol@from],twoIR[tmp_ol@to])
@@ -93,8 +95,6 @@ prepare_candidate_reaction_tables <- function(blast.res, transporter.res, high.e
                             ol  = tmp_olw@width)
         dt_ol[, ols := ol / ((l.i + l.j)/2)]
         dt_ol <- dt_ol[ols > 0.2]
-        dt_ol[order(i, -b.j)]
-        dt_ol[order(j, -b.i)]
 
         # TODO instead of "max(dt[two.hits.id, bitscore])" also b.i should be better
         # but better test it before
@@ -163,20 +163,24 @@ prepare_candidate_reaction_tables <- function(blast.res, transporter.res, high.e
     dt.cand.clpx <- dt.cand.clpx[order(stitle,seed,complex,-bitscore)]
     dt.cand.clpx[grepl("ZSubunit undefined", complex), complex := "Subunit undefined"]
     dt.cand.clpx[, rm := F]
-    dt.cand.clpx$itmp <- 1:nrow(dt.cand.clpx)
-    # Calculating overlaps
-    for(i in 1:nrow(dt.cand.clpx)) {
-      astart <- dt.cand.clpx[i, sstart]
-      aend <- dt.cand.clpx[i, send]
-      astitle <- dt.cand.clpx[i, stitle]
-      aseed <- dt.cand.clpx[i, seed]
-      dt_g_tmp <- dt.cand.clpx[i < itmp & rm==F & stitle == astitle & seed == aseed & !is.na(sstart)]
-      if(nrow(dt_g_tmp)>0) {
-        dt_g_tmp[calc_seq_overlap(astart, aend, sstart, send) > 0.5, rm := T]
-        ind.rm <- dt_g_tmp[rm==T, itmp]
-        dt.cand.clpx[itmp %in% ind.rm, rm := T]
-      }
+    dt.cand.clpx[, itmp := .I]
+    # Calculating overlaps (vectorized per stitle/seed group via IRanges)
+    rm.itmp <- integer(0)
+    for (g in split(dt.cand.clpx, by = c("stitle", "seed"))) {
+      ok <- which(!is.na(g$sstart) & !is.na(g$send))
+      if (length(ok) < 2) next
+      ir <- IRanges(start = pmin(g$sstart[ok], g$send[ok]),
+                    end   = pmax(g$sstart[ok], g$send[ok]))
+      ov <- findOverlaps(ir, ir)
+      q <- queryHits(ov); s <- subjectHits(ov)
+      keep <- q < s
+      q <- q[keep]; s <- s[keep]
+      if (length(q) == 0) next
+      ol.w <- width(pintersect(ir[q], ir[s]))
+      ols <- ol.w / ((width(ir[q]) + width(ir[s])) / 2)
+      rm.itmp <- c(rm.itmp, g$itmp[ok[unique(s[ols > 0.5])]])
     }
+    dt.cand.clpx[itmp %in% rm.itmp, rm := T]
     dt.cand.clpx <- dt.cand.clpx[rm == F]
     dt.cand.clpx[, rm := NULL]
     dt.cand.clpx[, itmp := NULL]

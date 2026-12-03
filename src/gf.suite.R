@@ -262,7 +262,7 @@ pres.rxns <- mod.orig@react_id
 pres.rxns <- gsub("_.*","",pres.rxns)
 
 # Check if anymore core reactions could be added
-mseed.t <- fread(paste0(script.dir, "/../dat/seed_reactions_corrected.tsv"), header=T, stringsAsFactors = F)
+mseed.t <- gapseq_fread_cached(paste0(script.dir, "/../dat/seed_reactions_corrected.tsv"), header=T, stringsAsFactors = F)
 mseed   <- copy(mseed.t)
 mseed.t <- mseed.t[gapseq.status %in% c("approved","corrected")]
 mseed.t <- mseed.t[!(id %in% pres.rxns)]
@@ -519,7 +519,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
     mod.fill3.names <- c()
 
     if( !verbose ) options(warn=-1)
-    cs.dt <- data.table()
+    cs.lst <- list()
     for( i in seq_along(ex.met) ){
       cat("\r",i,"/",length(ex.met))
       if( ex.id[i] %in% ignore )
@@ -566,9 +566,10 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
             exchanges.new.used[match(ex.id[i], exchanges.new.ids)] <- TRUE
         }
       }
-      cs.dt <- rbind(cs.dt, data.table(id=str_extract(src.met,"cpd[0-9]+"), name=src.met.name, status=src.status))
+      cs.lst[[length(cs.lst)+1]] <- data.table(id=str_extract(src.met,"cpd[0-9]+"), name=src.met.name, status=src.status)
     }
     options(warn=0)
+    cs.dt <- rbindlist(cs.lst)
 
     mod.fill3 <- rmReact(mod.fill3, react=c("ESP1","ESP2", "ESP3", "ESP4", "ESP5"))
     mod.fill3 <- changeObjFunc(mod.fill3, react=paste0("EX_",target.met,"_c0"))
@@ -608,7 +609,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
     mod.fill4.counter <- 0
     mod.fill4.names <- c()
 
-    ferm.dt <- data.table()
+    ferm.lst <- list()
     if( !verbose ) options(warn=-1)
     for( i in seq_along(ex.met) ){
       cat("\r",i,"/",length(ex.met))
@@ -653,9 +654,10 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
             exchanges.new.used[match(ex$react_id[i], exchanges.new.ids)] <- TRUE
         }
       }
-      ferm.dt <- rbind(ferm.dt, data.table(id=str_extract(src.met,"cpd[0-9]+"), name=src.met.name, status=src.status))
+      ferm.lst[[length(ferm.lst)+1]] <- data.table(id=str_extract(src.met,"cpd[0-9]+"), name=src.met.name, status=src.status)
     }
     options(warn=0)
+    ferm.dt <- rbindlist(ferm.lst)
 
     mod.fill4 <- changeObjFunc(mod.fill4, react=paste0("EX_",target.met,"_c0"))
     mod.fill4 <- constrain.model(mod.fill4, media.file = media.file, scaling.fac = 1)

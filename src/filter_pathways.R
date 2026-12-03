@@ -62,14 +62,15 @@ if(is.na(taxid) || taxid != 0) {
   # (2) get all ancestral taxon IDs
   taxdb <- fread(paste0(script.dir,"/../dat/taxonomy_full.tsv.gz"))
   domids <- taxdb[rank == "domain", taxid]
+  parent_of <- setNames(taxdb$parent_taxid, taxdb$taxid)
+  children_of <- split(taxdb$taxid, taxdb$parent_taxid)
   anc_ids <- integer(0L)
   if(!is.na(taxid)) {
     tmpid <- taxid
     while(TRUE) {
-      # print(tmpid)
       if(tmpid %in% domids || is.na(tmpid))
         break
-      tmpid <- taxdb[taxid == tmpid, parent_taxid]
+      tmpid <- unname(parent_of[as.character(tmpid)])
       anc_ids <- c(anc_ids, tmpid)
     }
   }
@@ -79,12 +80,12 @@ if(is.na(taxid) || taxid != 0) {
   if(is.na(taxid))
     taxid <- c(2, 2157) # Prokaryota case
   tmpids <- taxid
-  while(TRUE) {
+  while(length(tmpids) > 0) {
     tmpids <- tmpids[tmpids %notin% child_ids]
     child_ids <- c(child_ids, tmpids)
     if(length(tmpids) == 0)
       break
-    tmpids <- taxdb[parent_taxid %in% tmpids, taxid]
+    tmpids <- unique(unlist(children_of[as.character(tmpids)], use.names = FALSE))
   }
 
   # combine all IDs and retain only the ones that are also in "pres_taxids"
