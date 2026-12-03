@@ -60,7 +60,8 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
   # If selected then only consider reactions with sequence evidence
   if( core.only ){
     idx <- which( !gsub("_.0$","",mod@react_id) %in% mseed[core.rxn==T,id] & !mod@react_id %in% mod.orig@react_id )
-    mod <- rmReact(mod, react=idx)
+    mod@lowbnd[idx] <- 0
+    mod@uppbnd[idx] <- 0
   }
 
   # Blocking redundant dummy reactions
@@ -128,9 +129,12 @@ gapfill4 <- function(mod.orig, mod.full, rxn.weights, min.gr = 0.01, bcore = 50,
 
       if(sol.fba@stat %in% stat && flxbm > tol_bnd) {
         # pFBA says its feasible, but let's check if solution is actually valid
-        mod.reduced <- rmReact(mod, react = mod@react_id[which(sol.fba@fluxes == 0)])
+        z.flux <- which(sol.fba@fluxes == 0)
+        mod.reduced <- mod
+        mod.reduced@lowbnd[z.flux] <- 0
+        mod.reduced@uppbnd[z.flux] <- 0
         sol.reduced <- gf_fba(mod.reduced)
-        flxbm.reduced <- sol.reduced@fluxes[which(mod.reduced@obj_coef == 1)]
+        flxbm.reduced <- sol.reduced@obj
         if(sol.reduced@stat %notin% stat && tol_bnd > min_tol_bnd) {
           tol_bnd <- max(tol_bnd / 2, min_tol_bnd)
           cat("No feasible gap-fill solution found due to numeric issues. Adjusting bound tolerance to",tol_bnd,"\n")

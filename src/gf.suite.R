@@ -320,15 +320,26 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
   mod.fill2.names <- c()
 
   if( !verbose ) options(warn=-1)
+  added.sinks <- character(0)
   for( i in seq_along(bm.met) ){
     cat("\r",i,"/",length(bm.met))
     target.new <- bm.met[i]
+    sink.id <- paste0("EX_",target.new,"_c0")
 
-    # add metabolite objective + sink
-    rm.sink = TRUE
-    if( paste0("EX_",target.new,"_c0") %in% mod.fill2@react_id)
-      rm.sink = FALSE
-    mod.fill2  <- add_met_sink(mod.fill2, target.new, obj = 1)
+    # set metabolite objective via sink reaction; add sink only once, remove all at loop end
+    if( !(sink.id %in% mod.fill2@react_id) ) {
+      mod.fill2 <- add_met_sink(mod.fill2, target.new, obj = 1)
+      added.sinks <- c(added.sinks, sink.id)
+    }
+    if( length(added.sinks) > 0 ) {
+      si <- which(mod.fill2@react_id %in% added.sinks)
+      mod.fill2@lowbnd[si] <- 0
+      mod.fill2@uppbnd[si] <- 0
+    }
+    mod.fill2@obj_coef <- rep(0, react_num(mod.fill2))
+    cur <- which(mod.fill2@react_id == sink.id)
+    mod.fill2@uppbnd[cur] <- 1000
+    mod.fill2@obj_coef[cur] <- 1
 
     sol <- gf_fba(mod.fill2)
 
@@ -360,9 +371,9 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
       }
       mod.fill2@obj_coef <- rep(0,react_num(mod.fill2))
     }
-    if( rm.sink )
-      mod.fill2 <- rmReact(mod.fill2, react=paste0("EX_",target.new,"_c0"))
   }
+  if( length(added.sinks) > 0 )
+    mod.fill2 <- rmReact(mod.fill2, react = added.sinks)
   options(warn=0)
 
   mod.fill2 <- changeObjFunc(mod.fill2, react=paste0("EX_",target.met,"_c0"))
@@ -414,15 +425,26 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
   mod.fill2.names <- c()
 
   if( !verbose ) options(warn=-1)
+  added.sinks <- character(0)
   for( i in seq_along(bm.met) ){
     cat("\r",i,"/",length(bm.met))
     target.new <- bm.met[i]
+    sink.id <- paste0("EX_",target.new,"_c0")
 
-    # add metabolite objective + sink
-    rm.sink = TRUE
-    if( paste0("EX_",target.new,"_c0") %in% mod.fill2@react_id)
-      rm.sink = FALSE
-    mod.fill2  <- add_met_sink(mod.fill2, target.new, obj = 1)
+    # set metabolite objective via sink reaction; add sink only once, remove all at loop end
+    if( !(sink.id %in% mod.fill2@react_id) ) {
+      mod.fill2 <- add_met_sink(mod.fill2, target.new, obj = 1)
+      added.sinks <- c(added.sinks, sink.id)
+    }
+    if( length(added.sinks) > 0 ) {
+      si <- which(mod.fill2@react_id %in% added.sinks)
+      mod.fill2@lowbnd[si] <- 0
+      mod.fill2@uppbnd[si] <- 0
+    }
+    mod.fill2@obj_coef <- rep(0, react_num(mod.fill2))
+    cur <- which(mod.fill2@react_id == sink.id)
+    mod.fill2@uppbnd[cur] <- 1000
+    mod.fill2@obj_coef[cur] <- 1
 
     sol <- gf_fba(mod.fill2)
 
@@ -454,9 +476,9 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
       }
       mod.fill2@obj_coef <- rep(0,react_num(mod.fill2))
     }
-    if( rm.sink )
-      mod.fill2 <- rmReact(mod.fill2, react=paste0("EX_",target.new,"_c0"))
   }
+  if( length(added.sinks) > 0 )
+    mod.fill2 <- rmReact(mod.fill2, react = added.sinks)
   options(warn=0)
 
   mod.fill2 <- changeObjFunc(mod.fill2, react=paste0("EX_",target.met,"_c0"))
@@ -672,7 +694,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
     mod.fill4 <- constrain.model(mod.fill4, media.file = media.file, scaling.fac = 1)
     mod.out <- mod.fill4
 
-    mod.fill4.sol <- pfbaHeuristic(mod.fill4)
+    mod.fill4.sol <- gf_pfba(mod.fill4)
     dt.sol        <- data.table(rxn = mod.fill4@react_id,
                                 flux = mod.fill4.sol@fluxes[1:react_num(mod.fill4)],
                                 lb = mod.fill4@lowbnd,
