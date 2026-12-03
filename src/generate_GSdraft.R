@@ -164,9 +164,19 @@ build_draft_model_from_blast_results <- function(blast.res, transporter.res, bio
                                   colnames(dt_seed_single_and_there))
 
   mod <- addSubsystem(mod, subsys_unique)
+
+  # pre-split lookup tables and plain vectors to avoid data.table row access inside the reaction loop
+  dtg_by_seed <- split(dt_genes[rm == F & bitscore >= high.evi.rxn.BS, .(seed, complex, gene)], by = "seed")
+  dts_by_seed <- split(dt_subsys[, .(seed, pathway)], by = "seed")
+  dtsat_by_seed <- split(dt_seed_single_and_there, by = "seed")
+  ms_id   <- mseed$id
+  ms_stoich <- mseed$stoichiometry
+  ms_rev  <- mseed$reversibility
+  ms_name <- mseed$name
+
   for(i in (1:nrow(mseed))) {
     cat("\r",i,"/",nrow(mseed))
-    rxn.info <- str_split(unlist(str_split(string = mseed[i,stoichiometry],pattern = ";")), pattern = ":", simplify = T)
+    rxn.info <- str_split(unlist(str_split(string = ms_stoich[i],pattern = ";")), pattern = ":", simplify = T)
 
     met.comp  <- rxn.info[,3]
     met.comp.n <- ifelse(met.comp==0,"c0","e0")
@@ -181,16 +191,21 @@ build_draft_model_from_blast_results <- function(blast.res, transporter.res, bio
     ind <- which(met.name=="" | is.na(met.name))
     met.name[ind] <- met.ids[ind]
 
-    is.rev <- ifelse(mseed[i,reversibility] %in% c("<","="),T,F)
-    only.backwards <- ifelse(mseed[i,reversibility]=="<",T,F)
+    is.rev <- ifelse(ms_rev[i] %in% c("<","="),T,F)
+    only.backwards <- ifelse(ms_rev[i]=="<",T,F)
 
     ind.notnew.mets <- which(met.ids %in% mod@met_id)
     if(length(ind.notnew.mets) > 0)
       met.name[ind.notnew.mets] <- NA_character_
 
     # get reaction-associated stretches of DNA
-    dtg.tmp <- dt_genes[seed == mseed[i,id] & bitscore >= high.evi.rxn.BS & rm == F, .(complex,gene)]
-    setorder(dtg.tmp, gene) # ensure gene name order
+    dtg.tmp <- dtg_by_seed[[ms_id[i]]]
+    if (is.null(dtg.tmp)) {
+      dtg.tmp <- dt_genes[0, .(complex,gene)]
+    } else {
+      dtg.tmp <- dtg.tmp[, .(complex,gene)]
+      setorder(dtg.tmp, gene) # ensure gene name order
+    }
     #if("Subunit undefined" %in% dtg.tmp$complex & !all(dtg.tmp$complex == "Subunit undefined")){
     #  dtg.tmp <- dtg.tmp[complex != "Subunit undefined"] # do not consider undefined subunits for gpr when defined subunits were found
     #}
@@ -201,22 +216,23 @@ build_draft_model_from_blast_results <- function(blast.res, transporter.res, bio
     }
 
     # get reaction-associated subsystems
-    dts.tmp <- dt_subsys[seed == mseed[i,id], pathway]
-    dts.tmp <- unique(dts.tmp)
+    dts.tmp <- dts_by_seed[[ms_id[i]]]
+    dts.tmp <- if (is.null(dts.tmp)) character(0) else unique(dts.tmp$pathway)
 
     mod <- addReact(model = mod,
-                    id = paste0(mseed[i,id],"_c0"),
+                    id = paste0(ms_id[i],"_c0"),
                     met = met.ids,
                     Scoef = met.scoef,
                     metComp = mod@mod_compart[as.integer(met.comp)+1],
                     ub = ifelse(only.backwards, 0, COBRAR_SETTINGS("MAXIMUM")),
                     lb = ifelse(is.rev, -COBRAR_SETTINGS("MAXIMUM"), 0),
-                    reactName = mseed[i, name],
+                    reactName = ms_name[i],
                     metName = met.name,
                     gprAssoc = gpr.tmp,
                     subsystem = dts.tmp)
-    if(mseed[i,id] %in% dt_seed_single_and_there[,seed]) {
-      mod@react_attr[which(mod@react_id == paste0(mseed[i,id],"_c0")),reactAttrAdHocCols] <- as.data.frame(dt_seed_single_and_there[seed == mseed[i,id]])[1,reactAttrAdHocCols]
+    dt.sat <- dtsat_by_seed[[ms_id[i]]]
+    if(!is.null(dt.sat)) {
+      mod@react_attr[which(mod@react_id == paste0(ms_id[i],"_c0")),reactAttrAdHocCols] <- as.data.frame(dt.sat)[1,reactAttrAdHocCols]
     }
 
   }

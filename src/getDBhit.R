@@ -8,17 +8,19 @@
 # `ec` - Enzyme Commission (EC) number
 # `database` - Target database. "seed" or "vmh" (Support for vmh might be stopped soon)
 #
+.nz <- function(x) if (is.null(x)) character(0) else x
+
 getDBhit <- function(rea = NULL, reaName = NULL, ec = NULL, database, n_threads = 1) {
   require(parallel)
   stopifnot(!is.null(rea) || !is.null(reaName) || !is.null(ec))
-  
+
   if(is.null(rea))
     rea <- ""
   if(is.null(reaName))
     reaName <- ""
   if(is.null(ec))
     ec <- ""
-  
+
   stopifnot(length(rea) == length(reaName), length(rea) == length(ec))
 
   res <- mclapply(seq(length(rea)), mc.cores = n_threads, FUN = function(i) {
@@ -42,8 +44,7 @@ getDBhit <- function(rea = NULL, reaName = NULL, ec = NULL, database, n_threads 
       if(database == "vmh") {
         dbhit <- reaDB1[grepl(paste0(ec_esc[EC_test],"($| |,|;)", collapse = "|"), ecnumber), abbreviation]
       } else if(database == "seed") {
-        dbhit <- seedEC[grepl(paste0(ec_esc[EC_test],"$", collapse = "|"), `External ID`), `MS ID`]
-        dbhit <- unlist(strsplit(dbhit, "\\|"))
+        dbhit <- unlist(strsplit(.nz(unlist(seedEC_by_ec[ectmp[EC_test]])), "\\|"))
       }
     }
 
@@ -53,8 +54,7 @@ getDBhit <- function(rea = NULL, reaName = NULL, ec = NULL, database, n_threads 
         hittmp <- reaDB1[grepl(gsub(",","|",kegg), keggId), abbreviation]
         dbhit <- c(dbhit, hittmp)
       } else if(database == "seed") {
-        hittmp <- reaDB5[grepl(gsub(",","|",kegg), other), seed]
-        hittmp <- unlist(strsplit(hittmp, "\\|"))
+        hittmp <- unlist(strsplit(.nz(unlist(reaDB5_by_other[strsplit(kegg, ",", fixed = TRUE)[[1]]])), "\\|"))
         dbhit <- c(dbhit, hittmp)
       }
     }
@@ -65,13 +65,23 @@ getDBhit <- function(rea = NULL, reaName = NULL, ec = NULL, database, n_threads 
     if(sum(EC_test) > 0) {
       for(i in 1:length(ectmp)) {
         if(EC_test[i]) {
-          altectmp <- altecdb[grepl(paste0(ec_esc[i],"($|,)"),altecdb)]
-          altectmp <- unlist(strsplit(altectmp,","))
+          if(database == "seed") {
+            lns <- unique(unlist(altec_by_tok[ectmp[i]], use.names = FALSE))
+            altectmp <- if(length(lns) > 0) unlist(strsplit(altecdb[lns],",", fixed = TRUE)) else NULL
+          } else {
+            altectmp <- altecdb[grepl(paste0(ec_esc[i],"($|,)"),altecdb)]
+            altectmp <- unlist(strsplit(altectmp,","))
+          }
           altectmp <- altectmp[altectmp %notin% ectmp]
           altec_srctmp <- rep("altec.csv", length(altectmp))
 
           if(is.null(altectmp)) {
-            brendaec <- brenda[grepl(paste0(ec_esc[i],"($|,| |\t|;)"),brenda)]
+            if(database == "seed") {
+              lns <- unique(unlist(brenda_by_tok[ectmp[i]], use.names = FALSE))
+              brendaec <- if(length(lns) > 0) brenda[lns] else character(0L)
+            } else {
+              brendaec <- brenda[grepl(paste0(ec_esc[i],"($|,| |\\t|;)"),brenda)]
+            }
             brendaec <- paste(brendaec, collapse = ";")
             brendaec <- str_extract_all(brendaec, "[0-9]\\.[0-9]+\\.[0-9]+\\.[0-9]+(?=$|,|;|\\.)")[[1]]
             bralttmp <- unique(brendaec[brendaec %notin% ectmp])
@@ -94,14 +104,13 @@ getDBhit <- function(rea = NULL, reaName = NULL, ec = NULL, database, n_threads 
           altec_src <- altec_src[!altec_unspecific]
 
           if(length(altectmp) > 0) {
-            altec_esc <- gsub(".","\\.", altectmp, fixed = TRUE)
-            altec_esc_comb <- paste0(altec_esc,"(,|$|;)", collapse = "|")
             if(database == "vmh") {
+              altec_esc <- gsub(".","\\.", altectmp, fixed = TRUE)
+              altec_esc_comb <- paste0(altec_esc,"(,|$|;)", collapse = "|")
               hittmp <- reaDB1[grepl(altec_esc_comb, ecnumber), abbreviation]
               dbhit <- c(dbhit, hittmp)
             } else if(database == "seed") {
-              hittmp <- seedEC[`External ID` %in% altectmp, `MS ID`]
-              hittmp <- unlist(strsplit(hittmp, "\\|"))
+              hittmp <- unlist(strsplit(.nz(unlist(seedEC_by_ec[altectmp])), "\\|"))
               dbhit <- c(dbhit, hittmp)
             }
           }
@@ -155,3 +164,15 @@ seedEC <- fread(paste0(script.dir, "/../dat/seed_Enzyme_Class_Reactions_Aliases_
 altecdb <- readLines(paste0(script.dir, "/../dat/altec.csv"))
 brenda <- readLines(paste0(script.dir, "/../dat/brenda_ec_edited.csv"))
 seedEnzymesNames <- fread(paste0(script.dir, "/../dat/seed_Enzyme_Name_Reactions_Aliases.tsv"))
+
+# keys and hash indexes (built once; replace per-query regex scans with lookups)
+setkey(metaRea, id)
+setkey(reaDB5, other)
+setkey(seedEnzymesNames, enzyme.name)
+seedEC_by_ec <- split(seedEC$`MS ID`, seedEC$`External ID`)
+reaDB5_by_other <- split(reaDB5$seed, reaDB5$other)
+.altec_tok <- strsplit(altecdb, ",", fixed = TRUE)
+altec_by_tok <- split(rep.int(seq_along(altecdb), lengths(.altec_tok)), unlist(.altec_tok))
+.brenda_tok <- strsplit(brenda, "[,; \t]+")
+brenda_by_tok <- split(rep.int(seq_along(brenda), lengths(.brenda_tok)), unlist(.brenda_tok))
+rm(.altec_tok, .brenda_tok)

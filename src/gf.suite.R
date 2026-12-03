@@ -128,6 +128,7 @@ env <- env[env %in% c("","highH2")] # Filter for currently supported environment
 # Little helpers
 source(paste0(script.dir,"/add_missing_exRxns.R"))
 source(paste0(script.dir,"/constrain.model.R"))
+source(paste0(script.dir,"/highs_solver.R"))
 source(paste0(script.dir,"/gapfill4.R"))
 source(paste0(script.dir,"/generate_rxn_stoich_hash.R"))
 source(paste0(script.dir,"/get_gene_logic_string.R"))
@@ -262,7 +263,7 @@ pres.rxns <- mod.orig@react_id
 pres.rxns <- gsub("_.*","",pres.rxns)
 
 # Check if anymore core reactions could be added
-mseed.t <- fread(paste0(script.dir, "/../dat/seed_reactions_corrected.tsv"), header=T, stringsAsFactors = F)
+mseed.t <- gapseq_fread_cached(paste0(script.dir, "/../dat/seed_reactions_corrected.tsv"), header=T, stringsAsFactors = F)
 mseed   <- copy(mseed.t)
 mseed.t <- mseed.t[gapseq.status %in% c("approved","corrected")]
 mseed.t <- mseed.t[!(id %in% pres.rxns)]
@@ -319,17 +320,28 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
   mod.fill2.names <- c()
 
   if( !verbose ) options(warn=-1)
+  added.sinks <- character(0)
   for( i in seq_along(bm.met) ){
     cat("\r",i,"/",length(bm.met))
     target.new <- bm.met[i]
+    sink.id <- paste0("EX_",target.new,"_c0")
 
-    # add metabolite objective + sink
-    rm.sink = TRUE
-    if( paste0("EX_",target.new,"_c0") %in% mod.fill2@react_id)
-      rm.sink = FALSE
-    mod.fill2  <- add_met_sink(mod.fill2, target.new, obj = 1)
+    # set metabolite objective via sink reaction; add sink only once, remove all at loop end
+    if( !(sink.id %in% mod.fill2@react_id) ) {
+      mod.fill2 <- add_met_sink(mod.fill2, target.new, obj = 1)
+      added.sinks <- c(added.sinks, sink.id)
+    }
+    if( length(added.sinks) > 0 ) {
+      si <- which(mod.fill2@react_id %in% added.sinks)
+      mod.fill2@lowbnd[si] <- 0
+      mod.fill2@uppbnd[si] <- 0
+    }
+    mod.fill2@obj_coef <- rep(0, react_num(mod.fill2))
+    cur <- which(mod.fill2@react_id == sink.id)
+    mod.fill2@uppbnd[cur] <- 1000
+    mod.fill2@obj_coef[cur] <- 1
 
-    sol <- fba(mod.fill2)
+    sol <- gf_fba(mod.fill2)
 
     if(sol@stat %in% stat & sol@obj >= 1e-6){
       mod.fill2@obj_coef <- rep(0,react_num(mod.fill2))
@@ -347,7 +359,9 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
                                   verbose=verbose,
                                   gs.origin = 2,
                                   rXg.tab = rXg.tab,
-                                  env = env) ))
+                                  env = env,
+                                  init.obj = sol@obj,
+                                  init.stat = sol@stat) ))
       new.reactions <- mod.fill2.lst$rxns.added
       if( length(new.reactions) > 0 ){
         if( verbose ) cat("Added reactions:", new.reactions, "\n")
@@ -357,9 +371,9 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
       }
       mod.fill2@obj_coef <- rep(0,react_num(mod.fill2))
     }
-    if( rm.sink )
-      mod.fill2 <- rmReact(mod.fill2, react=paste0("EX_",target.new,"_c0"))
   }
+  if( length(added.sinks) > 0 )
+    mod.fill2 <- rmReact(mod.fill2, react = added.sinks)
   options(warn=0)
 
   mod.fill2 <- changeObjFunc(mod.fill2, react=paste0("EX_",target.met,"_c0"))
@@ -369,7 +383,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
   cat("\rGapfill summary:\n")
   cat("Filled components:    ",mod.fill2.counter, "(",paste(mod.fill2.names, collapse = ","),")\n")
   cat("Added reactions:      ",length(mod.fill2@react_id[!grepl("^EX_|^DM",mod.fill2@react_id) & mod.fill2@react_id %notin% mod.fill1@react_id]),"\n")
-  cat("Final growth rate:    ",fba(mod.fill2)@obj,"\n")
+  cat("Final growth rate:    ",gf_fba(mod.fill2)@obj,"\n")
 
 
   media2 <- fread(paste0(script.dir,"/../dat/media/MM_glu.csv")) # load minimal medium and add available carbon sources
@@ -411,17 +425,28 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
   mod.fill2.names <- c()
 
   if( !verbose ) options(warn=-1)
+  added.sinks <- character(0)
   for( i in seq_along(bm.met) ){
     cat("\r",i,"/",length(bm.met))
     target.new <- bm.met[i]
+    sink.id <- paste0("EX_",target.new,"_c0")
 
-    # add metabolite objective + sink
-    rm.sink = TRUE
-    if( paste0("EX_",target.new,"_c0") %in% mod.fill2@react_id)
-      rm.sink = FALSE
-    mod.fill2  <- add_met_sink(mod.fill2, target.new, obj = 1)
+    # set metabolite objective via sink reaction; add sink only once, remove all at loop end
+    if( !(sink.id %in% mod.fill2@react_id) ) {
+      mod.fill2 <- add_met_sink(mod.fill2, target.new, obj = 1)
+      added.sinks <- c(added.sinks, sink.id)
+    }
+    if( length(added.sinks) > 0 ) {
+      si <- which(mod.fill2@react_id %in% added.sinks)
+      mod.fill2@lowbnd[si] <- 0
+      mod.fill2@uppbnd[si] <- 0
+    }
+    mod.fill2@obj_coef <- rep(0, react_num(mod.fill2))
+    cur <- which(mod.fill2@react_id == sink.id)
+    mod.fill2@uppbnd[cur] <- 1000
+    mod.fill2@obj_coef[cur] <- 1
 
-    sol <- fba(mod.fill2)
+    sol <- gf_fba(mod.fill2)
 
     if(sol@stat %in% stat & sol@obj >= 1e-6){
       mod.fill2@obj_coef <- rep(0,react_num(mod.fill2))
@@ -439,7 +464,9 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
                                   verbose=verbose,
                                   gs.origin = 2,
                                   rXg.tab = rXg.tab,
-                                  env = env) ))
+                                  env = env,
+                                  init.obj = sol@obj,
+                                  init.stat = sol@stat) ))
       new.reactions <- mod.fill2.lst$rxns.added
       if( length(new.reactions) > 0 ){
         if( verbose ) cat("Added reactions:", new.reactions, "\n")
@@ -449,9 +476,9 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
       }
       mod.fill2@obj_coef <- rep(0,react_num(mod.fill2))
     }
-    if( rm.sink )
-      mod.fill2 <- rmReact(mod.fill2, react=paste0("EX_",target.new,"_c0"))
   }
+  if( length(added.sinks) > 0 )
+    mod.fill2 <- rmReact(mod.fill2, react = added.sinks)
   options(warn=0)
 
   mod.fill2 <- changeObjFunc(mod.fill2, react=paste0("EX_",target.met,"_c0"))
@@ -461,7 +488,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
   cat("\rGapfill summary:\n")
   cat("Filled components:    ",mod.fill2.counter, "(",paste(mod.fill2.names, collapse = ","),")\n")
   cat("Added reactions:      ",length(mod.fill2@react_id[!grepl("^EX_|^DM",mod.fill2@react_id) & mod.fill2@react_id %notin% mod.fill1@react_id]),"\n")
-  cat("Final growth rate:    ",fba(mod.fill2)@obj,"\n")
+  cat("Final growth rate:    ",gf_fba(mod.fill2)@obj,"\n")
 
 
 
@@ -519,7 +546,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
     mod.fill3.names <- c()
 
     if( !verbose ) options(warn=-1)
-    cs.dt <- data.table()
+    cs.lst <- list()
     for( i in seq_along(ex.met) ){
       cat("\r",i,"/",length(ex.met))
       if( ex.id[i] %in% ignore )
@@ -536,7 +563,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
       # constrain model
       mod.fill3 <- constrain.model(mod.fill3, media = media)
 
-      sol <- fba(mod.fill3)
+      sol <- gf_fba(mod.fill3)
 
       if(sol@stat %in% stat & sol@obj >= 1e-7){
         #mod.fill3@obj_coef <- rep(0,react_nummod.fill3))
@@ -554,7 +581,9 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
                                                             verbose=verbose,
                                                             gs.origin = 3,
                                                             rXg.tab = rXg.tab,
-                                                            env = env) ))
+                                                            env = env,
+                                  init.obj = sol@obj,
+                                  init.stat = sol@stat) ))
         src.status <- mod.fill3.lst$growth.rate >= 1e-7
         new.reactions <- mod.fill3.lst$rxns.added
         if( length(new.reactions) > 0 ){
@@ -566,9 +595,10 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
             exchanges.new.used[match(ex.id[i], exchanges.new.ids)] <- TRUE
         }
       }
-      cs.dt <- rbind(cs.dt, data.table(id=str_extract(src.met,"cpd[0-9]+"), name=src.met.name, status=src.status))
+      cs.lst[[length(cs.lst)+1]] <- data.table(id=str_extract(src.met,"cpd[0-9]+"), name=src.met.name, status=src.status)
     }
     options(warn=0)
+    cs.dt <- rbindlist(cs.lst)
 
     mod.fill3 <- rmReact(mod.fill3, react=c("ESP1","ESP2", "ESP3", "ESP4", "ESP5"))
     mod.fill3 <- changeObjFunc(mod.fill3, react=paste0("EX_",target.met,"_c0"))
@@ -577,7 +607,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
     cat("\rGapfill summary:\n")
     cat("Filled components:    ",mod.fill3.counter, "(",paste(mod.fill3.names, collapse = ","),")\n")
     cat("Added reactions:      ",length(mod.fill3@react_id[!grepl("^EX_|^DM",mod.fill3@react_id) & mod.fill3@react_id %notin% mod.fill2@react_id]),"\n")
-    cat("Final growth rate:    ",fba(mod.fill3)@obj,"\n")
+    cat("Final growth rate:    ",gf_fba(mod.fill3)@obj,"\n")
   }
 
 
@@ -608,7 +638,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
     mod.fill4.counter <- 0
     mod.fill4.names <- c()
 
-    ferm.dt <- data.table()
+    ferm.lst <- list()
     if( !verbose ) options(warn=-1)
     for( i in seq_along(ex.met) ){
       cat("\r",i,"/",length(ex.met))
@@ -623,7 +653,7 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
       mod.fill4@obj_coef <- rep(0,react_num(mod.fill4))
       mod.fill4 <- changeObjFunc(mod.fill4, react=src.id, obj_coef=1)
 
-      sol <- fba(mod.fill4)
+      sol <- gf_fba(mod.fill4)
 
       if(sol@stat %in% stat & sol@obj >= 1e-7){
         #mod.fill4@obj_coef <- rep(0,react_num(mod.fill4))
@@ -641,7 +671,9 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
                                                             verbose=verbose,
                                                             gs.origin = 4,
                                                             rXg.tab = rXg.tab,
-                                                            env = env) ))
+                                                            env = env,
+                                  init.obj = sol@obj,
+                                  init.stat = sol@stat) ))
         src.status <- mod.fill4.lst$growth.rate >= 1e-7
         new.reactions <- mod.fill4.lst$rxns.added
         if( length(new.reactions) > 0 ){
@@ -653,15 +685,16 @@ if(nrow(mseed.t)>0) { # Skip steps 2,2b,3, and 4 if core-reaction list does not 
             exchanges.new.used[match(ex$react_id[i], exchanges.new.ids)] <- TRUE
         }
       }
-      ferm.dt <- rbind(ferm.dt, data.table(id=str_extract(src.met,"cpd[0-9]+"), name=src.met.name, status=src.status))
+      ferm.lst[[length(ferm.lst)+1]] <- data.table(id=str_extract(src.met,"cpd[0-9]+"), name=src.met.name, status=src.status)
     }
     options(warn=0)
+    ferm.dt <- rbindlist(ferm.lst)
 
     mod.fill4 <- changeObjFunc(mod.fill4, react=paste0("EX_",target.met,"_c0"))
     mod.fill4 <- constrain.model(mod.fill4, media.file = media.file, scaling.fac = 1)
     mod.out <- mod.fill4
 
-    mod.fill4.sol <- pfbaHeuristic(mod.fill4)
+    mod.fill4.sol <- gf_pfba(mod.fill4)
     dt.sol        <- data.table(rxn = mod.fill4@react_id,
                                 flux = mod.fill4.sol@fluxes[1:react_num(mod.fill4)],
                                 lb = mod.fill4@lowbnd,
