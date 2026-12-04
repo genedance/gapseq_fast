@@ -52,6 +52,10 @@ Do the same but with a defined medium for gap filling:
 ```
 gapseq doall -m dat/media/MM_glu.csv toy/ecoli.faa.gz
 ```
+Reconstruct many genomes in parallel (workers x per-genome threads ~ total cores):
+```
+gapseq batch -P 8 -K 2 -A diamond -t Bacteria -O -f results -- genomes/
+```
 
 
 ------
