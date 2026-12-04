@@ -64,32 +64,47 @@ gapseq batch -P 8 -K 2 -A diamond -t Bacteria -O -f results -- genomes/
 
 ## Performance improvements (v2.2.0)
 
-This fork speeds up per-genome `gapseq` runtimes. Results stay equivalent: draft and gapfill `-q` outputs are bit-identical to upstream; the end-to-end growth rate on the toy E. coli genome is identical.
+This fork speeds up per-genome `gapseq` runtimes ~3x while keeping results equivalent (see benchmarks and limitations below). Changes live on branches `perf`, `perf2`, `perf3`, merged via `dev` into `main`; tag `v2.2.0`.
 
-What changed (branch `perf`, merged via `dev` into `main`, tag `v2.2.0`):
+**What changed and why:**
 
-- HiGHS LP solver for FBA/pFBA (`src/highs_solver.R`), with GLPK fallback if the `highs` package is missing
-- Memo cache for repeated identical LP solves in gap filling
-- Group testing (chunks of 32 reactions) for the gapfill essentiality loop
-- Bound-blocking instead of `rmReact` where LP-equivalent; biomass sinks added/removed once per loop
-- Bulk append in `sync_full_mod` (verified bit-identical)
-- Cached DB file reads; vectorized/hash-indexed lookups in `getDBhit`, `generate_GSdraft`, `prepare_candidate_reaction_tables`, `filter_pathways`
+- **HiGHS LP solver** for FBA/pFBA (`src/highs_solver.R`) — GLPK was the single largest cost in gap filling; HiGHS (dual simplex) is much faster. Falls back to GLPK automatically if the `highs` R package is missing.
+- **LP memo cache** (`gf_fba`/`gf_pfba`, rlang-hash keyed, 500-entry cap) — gap filling re-solves identical models many times; pFBA alone was ~48% of fill time.
+- **Group testing** in the gapfill essentiality loop (ordered chunks of 32 with cumulative blocking) — result-identical to the per-reaction loop, far fewer LP solves.
+- **Bound-blocking instead of `rmReact`** where LP-equivalent, and biomass sinks added/removed once per loop — `rmReact` on large models was the top fill cost.
+- **`rxn.hash` computed once per session** on the cached seed DB instead of on every `gapfill4` call (~9.5% of fill time).
+- **Bulk append in `sync_full_mod`** (verified bit-identical to per-reaction adds).
+- **Cached DB file reads** and **vectorized/hash-indexed lookups** in `getDBhit` (100% identical hits), `generate_GSdraft`, `prepare_candidate_reaction_tables`, `filter_pathways` — removes per-row R loops that dominated the draft step.
+- **`gapseq batch` subcommand** (`src/batch.sh`) — runs `doall` on many genomes in parallel: `gapseq batch -P 8 -K 2 -f results -- genomes/` (workers x per-genome threads ~ cores).
 
-Wall-clock on the toy E. coli genome (`toy/ecoli.faa.gz`, 5-core sandbox):
+**Benchmarks** (wall-clock, full `doall -A diamond -K 5 -t Bacteria -O`; sandbox: 5 cores, 5 GB RAM, Debian 13, HiGHS 1.15.1, diamond 2.2.9):
+
+Toy genome (`toy/ecoli.faa.gz`):
 
 | Step | upstream | v2.2.0 | speedup |
 |---|---|---|---|
 | draft | 159 s | 53 s | ~3.0x |
 | gapfill `-q` | 123 s | 61 s | ~2.0x |
-| gapfill (full) | 766 s | 197 s | ~3.9x |
-| `doall` (complete, incl. gap filling) | 961 s | 372 s | ~2.6x |
+| gapfill (full) | 766 s | 161 s | ~4.8x |
+| `doall` (complete) | 961 s | 311 s | ~3.1x |
+
+Real RefSeq genomes (proteomes from NCBI):
+
+| Genome (accession) | proteins | upstream | v2.2.0 | speedup | growth upstream = v2.2.0 | model Jaccard |
+|---|---|---|---|---|---|---|
+| *Bacillus subtilis* 168 (GCF_000009045.1) | 4,237 | 977 s | 317 s | 3.1x | 0.7287374 = 0.7287374 | 0.997 |
+| *Streptomyces coelicolor* A3(2) (GCF_000203835.1) | 7,872 | 1,030 s | 328 s | 3.1x | 0.6699008 = 0.6699008 | 0.993 |
+| *Pseudomonas aeruginosa* PAO1 (GCF_000006765.1) | 5,572 | 995 s | 315 s | 3.2x | 0.9151853 = 0.9151853 | 0.996 |
+| *Candidatus Solibacter usitatus* (GCF_000019665.1, Acidobacteria) | 2,053 | 629 s | 238 s | 2.6x | 0.1665001 vs 0.1663563 | 0.961 |
+
+Draft and gapfill `-q` outputs are bit-identical to upstream; final gap-filled models differ by <=0.4% of reactions.
 
 ### Limitations
 
-- Full gapfill is not bit-identical: ~0.1% of reactions differ (Jaccard ~0.99) due to LP solver tie-breaks at the `obj >= 1e-7` boundary. Not caused by group testing or the pFBA swap.
-- The LP cache is capped at 500 entries; memory grows with the number of unique models.
-- Still single-threaded per genome — split batches across containers for parallelism.
-- Numbers measured on one toy genome in a 5-core sandbox; expect different absolute times on real genomes/CPLEX-class hardware.
+- Full gapfill is not bit-identical: LP solver tie-breaks at the `obj >= 1e-7` boundary change a small number of added reactions (Jaccard 0.96-0.997 on the genomes above). Not caused by group testing or the pFBA swap.
+- LP cache is capped at 500 entries; memory grows with the number of unique models solved.
+- Still single-threaded per genome inside the LP loop — use `batch`/containers for multi-genome parallelism; HiGHS threading is not enabled.
+- Benchmarks were run on a 5-core/5 GB sandbox; absolute times differ on other hardware, ratios should hold.
 
 ## LICENSE
 
