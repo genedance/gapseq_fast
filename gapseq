@@ -22,8 +22,9 @@ usage()
     echo -e "Informed prediction and analysis of bacterial metabolic pathways and genome-scale networks"
     echo -e "\nUsage:"
     echo "  gapseq test"
-    echo "  gapseq (find | find-transport | draft | fill | doall | adapt | medium | pan) (...)"
+    echo "  gapseq (find | find-transport | draft | fill | doall | batch | adapt | medium | pan) (...)"
     echo "  gapseq doall [-A aligner] (genome)"
+    echo "  gapseq batch -P workers [doall options] -- genome1 [genome2 ...]"
     echo "  gapseq find (-p pathways | -e enzymes | -r reaction) [-b bitscore] (genome)"
     echo "  gapseq find-transport [-b bitscore] (genome)"
     echo "  gapseq draft (-r reactions | -t transporter -p pathways) [-b pos|neg|archaea|auto]"
@@ -52,6 +53,7 @@ usage()
     echo "  medium            (gapfill-)Medium prediction based on results from find and draft"
     echo "  fill              Gap filling of a model."
     echo "  doall             Combine find, find-transport, draft, (medium,) and fill."
+    echo "  batch             Run doall on multiple genomes in parallel (-P workers)."
     echo "  adapt             Add or remove reactions or pathways."
     echo "  pan               Reconstruct a pan-Draft from a list of models."
     echo "  update-sequences  Update the reference sequence database."
@@ -74,7 +76,7 @@ done
 # Set a parsing variable to use getops when either the (1) doall subcommand is given or (2) only gapseq command is given.
 parse_options=true
 
-if [[ "$1" =~ ^(test|test-long|find|find-transport|draft|adapt|medium|fill|pan|doall|update-sequences)$ ]]; then
+if [[ "$1" =~ ^(test|test-long|find|find-transport|draft|adapt|medium|fill|pan|doall|batch|update-sequences)$ ]]; then
     # If another command line (like find), the options are not parsed with getopts (as they will be parsed in their own script).
     subcommand=$1
     parse_options=false
@@ -150,6 +152,10 @@ elif [ "$subcommand" == "pan" ]; then
 elif [ "$subcommand" == "doall" ]; then
     shift
     $dir/src/doall.sh "$@"
+
+elif [ "$subcommand" == "batch" ]; then
+    shift
+    $dir/src/batch.sh "$@"
 
 elif [ "$subcommand" == "update-sequences" ]; then
     shift
