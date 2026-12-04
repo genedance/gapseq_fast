@@ -1,4 +1,6 @@
 # gapseq
+> **Fork notice:** this repository is a modified fork of [jotech/gapseq](https://github.com/jotech/gapseq) (v2.1.0, tag `v2.2.0` here). Modifications: performance optimizations and a `batch` subcommand — see "Performance improvements (v2.2.0)" below. Licensed under GPLv3 like the original; see LICENSE.
+
 _Informed prediction and analysis of bacterial metabolic pathways and genome-scale networks_  
 [![Documentation Status](https://readthedocs.org/projects/gapseq/badge/?version=latest)](https://gapseq.readthedocs.io/en/latest/?badge=latest)
 [![DOI:10.1186/s13059-021-02295-1](https://zenodo.org/badge/DOI/10.1186/s13059-021-02295-1.svg)](https://doi.org/10.1186/s13059-021-02295-1) [![conda build](https://img.shields.io/conda/v/bioconda/gapseq)](https://anaconda.org/bioconda/gapseq)
