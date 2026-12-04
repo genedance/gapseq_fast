@@ -77,6 +77,8 @@ This fork speeds up per-genome `gapseq` runtimes ~3x while keeping results equiv
 - **Cached DB file reads** and **vectorized/hash-indexed lookups** in `getDBhit` (100% identical hits), `generate_GSdraft`, `prepare_candidate_reaction_tables`, `filter_pathways` — removes per-row R loops that dominated the draft step.
 - **`gapseq batch` subcommand** (`src/batch.sh`) — runs `doall` on many genomes in parallel: `gapseq batch -P 8 -K 2 -f results -- genomes/` (workers x per-genome threads ~ cores).
 
+Infographic summary: [docs/gfx/perf-infographic.svg](docs/gfx/perf-infographic.svg)
+
 **Benchmarks** (wall-clock, full `doall -A diamond -K 5 -t Bacteria -O`; sandbox: 5 cores, 5 GB RAM, Debian 13, HiGHS 1.15.1, diamond 2.2.9):
 
 Toy genome (`toy/ecoli.faa.gz`):
