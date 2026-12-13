@@ -331,6 +331,7 @@ build_draft_model_from_blast_results <- function(blast.res, transporter.res, bio
 
 
   mod <- add_exoenzyme_reactions(mod, script.dir, exo.mode = exo.mode, exo.cats = exo.cats, kinetics.file = exo.kinetics)
+  mod <- detect_exoenzyme_reactions(mod, dt, dt_genes, script.dir, exo.mode = exo.mode, exo.cats = exo.cats, exo.kinetics = exo.kinetics, min.bs = min.bs.for.core)
 
   mod <- add_missing_exchanges(mod)
 

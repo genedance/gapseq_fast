@@ -14,6 +14,13 @@ is copied, and exchange reactions for the polymer (`EX_<cpd>_e0`) are created au
 by the existing `add_missing_exchanges` step. Transport of the resulting monomers into the
 cell reuses the standard transporter predictions — no new transporter code is needed.
 
+In addition, a **detection step** (`detect_exoenzyme_reactions`) scans the genome's full
+candidate reaction table (`*-all-Reactions.tbl`, i.e. also hits below the core bitscore
+cutoff, down to `-l`) for exoenzyme ECs and adds the matching SEED reactions **directly to
+`e0`** as `<seed>_c0_e0` with the detected genes as GPR — even if the reaction is not part of
+the cytosolic draft. Watch for the log line
+`Detected N exoenzyme reactions in genome candidates and added them to e0`.
+
 ## Quick start
 
 ```bash
@@ -160,10 +167,10 @@ ready-made medium with a little glucose plus starch and protein.
 
 ## Troubleshooting
 
-- **"Added 0 extracellular exoenzyme reactions"**: your draft contains no reaction with a
-  listed exoenzyme EC. Check the ECs in your `-all-Reactions.tbl` (column `ec`), or add a
-  category/EC to `dat/exoenzymes.tsv`. Reactions added later by gap-filling are not
-  externalized (only draft reactions are).
+- **"Added 0 ..." / "Detected 0 ..."**: no candidate reaction with a listed exoenzyme EC was
+  found. Check the ECs in your `-all-Reactions.tbl` (column `ec`), or add a category/EC to
+  `dat/exoenzymes.tsv`. Only reactions with sequence evidence (bitscore >= `-l`) are
+  detected; reactions added later by gap-filling are not externalized.
 - **Polymer in medium but no uptake flux**: the genome likely lacks a transporter for the
   hydrolysis products (e.g. maltose). Check `*-Transporter.tbl` or let gap-filling add
   them; verify with the R snippet in Quick start that `EX_<polymer>_e0` exists and that

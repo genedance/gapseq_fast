@@ -1,7 +1,4 @@
-add_exoenzyme_reactions <- function(mod, script.dir, exo.mode = "auto", exo.cats = NULL, kinetics.file = NULL) {
-
-  if (is.null(exo.mode) || is.na(exo.mode) || exo.mode == "none") return(mod)
-
+load_exo_table <- function(script.dir, exo.cats = NULL, kinetics.file = NULL) {
   exo.tbl <- fread(paste0(script.dir, "/../dat/exoenzymes.tsv"), header = T, sep = "\t",
                    na.strings = c("", "NA"))
   exo.tbl[, kcat_s := as.numeric(kcat_s)]
@@ -11,42 +8,89 @@ add_exoenzyme_reactions <- function(mod, script.dir, exo.mode = "auto", exo.cats
     cats <- trimws(str_split(exo.cats, ",")[[1]])
     exo.tbl <- exo.tbl[category %in% cats]
   }
-  if (nrow(exo.tbl) == 0) return(mod)
 
   if (!is.null(kinetics.file) && !is.na(kinetics.file) && file.exists(kinetics.file)) {
     kin <- fread(kinetics.file, header = T, sep = "\t", na.strings = c("", "NA"))
-    if ("category" %in% colnames(kin)) {
+    kin[, kcat_s := as.numeric(kcat_s)]
+    kin[, km_mM := as.numeric(km_mM)]
+    if ("category" %in% colnames(kin) && "category" %in% colnames(exo.tbl)) {
       exo.tbl[kin, on = "category", kcat_s := i.kcat_s]
       exo.tbl[kin, on = "category", km_mM := i.km_mM]
     } else if ("ec" %in% colnames(kin)) {
-      exo.tbl[, ec.ex := str_split(ec, ";")]
-      kin[, ec.ex := str_split(ec, ";")]
-      kin.long <- kin[, .(ec = unlist(ec.ex), kcat_s, km_mM), by = .(ec)]
-      exo.tbl.long <- exo.tbl[, .(category, ec = unlist(ec.ex), kcat_s, km_mM)]
-      exo.tbl.long[kin.long, on = "ec", kcat_s := i.kcat_s]
-      exo.tbl.long[kin.long, on = "ec", km_mM := i.km_mM]
-      exo.tbl <- exo.tbl.long[, .(kcat_s = mean(kcat_s, na.rm = T), km_mM = mean(km_mM, na.rm = T),
-                                   polymer_cpd = paste(unique(polymer_cpd), collapse = ";"),
-                                   product_cpd = paste(unique(product_cpd), collapse = ";"),
-                                   ec = paste(unique(ec), collapse = ";")), by = "category"]
+      kin.long <- kin[, .(ec = unlist(str_split(ec, ";"))), by = .(kcat_s, km_mM)]
+      kin.long <- kin.long[, .(kcat_s = mean(kcat_s, na.rm = T), km_mM = mean(km_mM, na.rm = T)), by = "ec"]
+      exo.long <- exo.tbl[, .(category, ec = unlist(str_split(ec, ";"))), by = .(kcat_s, km_mM, polymer_cpd, product_cpd, polymer_name, name)]
+      exo.long[kin.long, on = "ec", kcat_s := i.kcat_s]
+      exo.long[kin.long, on = "ec", km_mM := i.km_mM]
+      exo.tbl <- exo.long[, .(kcat_s = mean(kcat_s, na.rm = T), km_mM = mean(km_mM, na.rm = T),
+                             polymer_cpd = paste(unique(polymer_cpd), collapse = ";"),
+                             product_cpd = paste(unique(product_cpd), collapse = ";"),
+                             polymer_name = paste(unique(polymer_name), collapse = ";"),
+                             name = paste(unique(name), collapse = ";"),
+                             ec = paste(unique(ec), collapse = ";")), by = "category"]
     }
   }
+  return(exo.tbl)
+}
 
-  secreted.genes <- NULL
-  if (!exo.mode %in% c("auto", "all")) {
-    if (!file.exists(exo.mode))
-      stop(paste("Exoenzyme mode file does not exist:", exo.mode))
-    secreted.genes <- unique(trimws(readLines(exo.mode)))
-    secreted.genes <- secreted.genes[secreted.genes != "" & !grepl("^#", secreted.genes)]
-    if (length(secreted.genes) == 0) return(mod)
+exo_ec_list <- function(exo.tbl) {
+  ec.list <- str_split(exo.tbl$ec, ";")
+  names(ec.list) <- exo.tbl$category
+  return(ec.list)
+}
+
+exo_hit_cats <- function(ecs, ec.list) {
+  ecs <- ecs[!is.na(ecs) & ecs != ""]
+  hit <- character(0)
+  for (cat in names(ec.list)) {
+    exo.ecs <- ec.list[[cat]]
+    if (any(vapply(exo.ecs, function(e) any(ecs == e | (nchar(ecs) > nchar(e) & substr(ecs, 1, nchar(e)) == e & substr(ecs, nchar(e) + 1, nchar(e) + 1) == ".")), logical(1)))) {
+      hit <- c(hit, cat)
+    }
   }
+  return(hit)
+}
 
+load_secreted_genes <- function(exo.mode) {
+  if (is.null(exo.mode) || is.na(exo.mode) || exo.mode %in% c("auto", "all", "none")) return(NULL)
+  if (!file.exists(exo.mode))
+    stop(paste("Exoenzyme mode file does not exist:", exo.mode))
+  genes <- unique(trimws(readLines(exo.mode)))
+  genes <- genes[genes != "" & !grepl("^#", genes)]
+  if (length(genes) == 0) return(NULL)
+  return(genes)
+}
+
+add_exo_attr_columns <- function(mod) {
   if (!"kcat" %in% colnames(mod@react_attr)) mod@react_attr$kcat <- NA_real_
   if (!"km" %in% colnames(mod@react_attr)) mod@react_attr$km <- NA_real_
   if (!"exo.category" %in% colnames(mod@react_attr)) mod@react_attr$exo.category <- NA_character_
+  return(mod)
+}
 
-  ec.list <- str_split(exo.tbl$ec, ";")
-  names(ec.list) <- exo.tbl$category
+set_exo_attr <- function(mod, j, seed.id, ec, cats, exo.tbl) {
+  mod@react_attr$gs.origin[j] <- 10
+  mod@react_attr$seed[j] <- seed.id
+  mod@react_attr$ec[j] <- ec
+  mod@react_attr$exo.category[j] <- paste(cats, collapse = ";")
+  kcat.vals <- as.numeric(exo.tbl[category %in% cats, kcat_s])
+  km.vals <- as.numeric(exo.tbl[category %in% cats, km_mM])
+  mod@react_attr$kcat[j] <- ifelse(all(is.na(kcat.vals)), NA_real_, mean(kcat.vals, na.rm = T))
+  mod@react_attr$km[j] <- ifelse(all(is.na(km.vals)), NA_real_, mean(km.vals, na.rm = T))
+  return(mod)
+}
+
+add_exoenzyme_reactions <- function(mod, script.dir, exo.mode = "auto", exo.cats = NULL, kinetics.file = NULL) {
+
+  if (is.null(exo.mode) || is.na(exo.mode) || exo.mode == "none") return(mod)
+
+  exo.tbl <- load_exo_table(script.dir, exo.cats, kinetics.file)
+  if (nrow(exo.tbl) == 0) return(mod)
+
+  secreted.genes <- load_secreted_genes(exo.mode)
+  mod <- add_exo_attr_columns(mod)
+
+  ec.list <- exo_ec_list(exo.tbl)
 
   rxn.ec <- mod@react_attr$ec
   if (is.null(rxn.ec)) rxn.ec <- rep(NA_character_, length(mod@react_id))
@@ -65,17 +109,7 @@ add_exoenzyme_reactions <- function(mod, script.dir, exo.mode = "auto", exo.cats
   for (i in seq_along(mod@react_id)) {
     rid <- mod@react_id[i]
     if (grepl("_e0$", rid)) next
-    ecs <- unique(unlist(str_split(rxn.ec[i], ";")))
-    ecs <- ecs[!is.na(ecs) & ecs != ""]
-    if (length(ecs) == 0) next
-
-    hit.cats <- character(0)
-    for (cat in names(ec.list)) {
-      exo.ecs <- ec.list[[cat]]
-      if (any(vapply(exo.ecs, function(e) any(ecs == e | (nchar(ecs) > nchar(e) & substr(ecs, 1, nchar(e)) == e & substr(ecs, nchar(e) + 1, nchar(e) + 1) == ".")), logical(1)))) {
-        hit.cats <- c(hit.cats, cat)
-      }
-    }
+    hit.cats <- exo_hit_cats(unlist(str_split(rxn.ec[i], ";")), ec.list)
     if (length(hit.cats) == 0) next
 
     nz <- which(mod@S[, i] != 0)
@@ -106,15 +140,7 @@ add_exoenzyme_reactions <- function(mod, script.dir, exo.mode = "auto", exo.cats
     j <- which(mod@react_id == new.id)
     mod@gprRules[j] <- mod@gprRules[i]
     mod@genes[[j]] <- rxn.genes
-    mod@react_attr$gs.origin[j] <- 10
-    mod@react_attr$seed[j] <- rid
-    mod@react_attr$ec[j] <- rxn.ec[i]
-    mod@react_attr$name[j] <- mod@react_attr$name[i]
-    mod@react_attr$exo.category[j] <- paste(hit.cats, collapse = ";")
-    kcat.vals <- as.numeric(exo.tbl[category %in% hit.cats, kcat_s])
-    km.vals <- as.numeric(exo.tbl[category %in% hit.cats, km_mM])
-    mod@react_attr$kcat[j] <- ifelse(all(is.na(kcat.vals)), NA_real_, mean(kcat.vals, na.rm = T))
-    mod@react_attr$km[j] <- ifelse(all(is.na(km.vals)), NA_real_, mean(km.vals, na.rm = T))
+    mod <- set_exo_attr(mod, j, rid, rxn.ec[i], hit.cats, exo.tbl)
     added <- added + 1
   }
 
@@ -133,12 +159,101 @@ add_exoenzyme_reactions <- function(mod, script.dir, exo.mode = "auto", exo.cats
                       reactName = paste0(exo.tbl$name[k], " Exchange"),
                       metName = paste0(exo.tbl$polymer_name[k], "-e0"))
       j <- which(mod@react_id == ex.id)
-      mod@react_attr$gs.origin[j] <- 10
-      mod@react_attr$seed[j] <- ex.id
-      mod@react_attr$exo.category[j] <- exo.tbl$category[k]
+      mod <- set_exo_attr(mod, j, ex.id, NA_character_, exo.tbl$category[k], exo.tbl)
     }
   }
 
-  cat("Added", added, "extracellular exoenzyme reactions\n")
+  cat("Added", added, "extracellular copies of draft exoenzyme reactions\n")
+  return(mod)
+}
+
+detect_exoenzyme_reactions <- function(mod, dt, dt_genes, script.dir, exo.mode = "auto",
+                                      exo.cats = NULL, exo.kinetics = NULL, min.bs = 50) {
+
+  if (is.null(exo.mode) || is.na(exo.mode) || exo.mode == "none") return(mod)
+
+  exo.tbl <- load_exo_table(script.dir, exo.cats, exo.kinetics)
+  if (nrow(exo.tbl) == 0) return(mod)
+
+  secreted.genes <- load_secreted_genes(exo.mode)
+  mod <- add_exo_attr_columns(mod)
+  ec.list <- exo_ec_list(exo.tbl)
+
+  if (!exists("get_gene_logic_string"))
+    source(paste0(script.dir, "/get_gene_logic_string.R"))
+
+  seed.db <- fread(paste0(script.dir, "/../dat/seed_reactions_corrected.tsv"), header = T, stringsAsFactors = F)
+  seed.db <- seed.db[gapseq.status %in% c("approved", "corrected") & is_obsolete == 0]
+  setkey(seed.db, id)
+
+  cand <- dt[!is.na(bitscore) & bitscore >= min.bs & !is.na(seed) & seed != "" & !is.na(ec)]
+  if (nrow(cand) == 0) {
+    cat("Detected 0 exoenzyme reactions in genome candidates\n")
+    return(mod)
+  }
+
+  cand[, hit := lapply(str_split(ec, ";"), exo_hit_cats, ec.list = ec.list)]
+  cand <- cand[lengths(hit) > 0]
+  if (nrow(cand) == 0) {
+    cat("Detected 0 exoenzyme reactions in genome candidates\n")
+    return(mod)
+  }
+
+  e0.comp <- mod@mod_compart[which(mod@mod_compart == "e0")]
+  detected <- 0
+  for (seed.id in unique(cand$seed)) {
+    new.id <- paste0(seed.id, "_c0_e0")
+    if (new.id %in% mod@react_id) next
+    if (paste0(seed.id, "_c0") %in% mod@react_id) next
+
+    rows <- cand[seed == seed.id]
+    hit.cats <- unique(unlist(rows$hit))
+    ecs <- unique(unlist(str_split(rows$ec, ";")))
+
+    g <- dt_genes[seed == seed.id & rm == F & bitscore >= min.bs]
+    if (nrow(g) == 0) next
+    if (!is.null(secreted.genes) && !any(g$gene %in% secreted.genes)) next
+    g <- g[!duplicated(paste(stitle, gene, complex, sep = "$"))]
+    g <- g[order(stitle, gene, complex, -bitscore)]
+    g <- g[!duplicated(paste(stitle, gene, sep = "$"))]
+    gpr <- if (nrow(g) > 0) get_gene_logic_string(g$complex, g$gene) else ""
+
+    db.row <- seed.db[.(seed.id)]
+    if (is.na(db.row$id[1])) next
+    db.row <- db.row[1]
+
+    rxn.info <- str_split(unlist(str_split(db.row$stoichiometry, ";")), ":", simplify = T)
+    if (ncol(rxn.info) < 5) next
+    met.comp <- rxn.info[, 3]
+    met.comp.n <- ifelse(met.comp == 0, "c0", "e0")
+    met.comp.n <- ifelse(met.comp >= 2, "p0", met.comp.n)
+    met.ids <- paste0(rxn.info[, 2], "[", met.comp.n, "]")
+    met.ids <- gsub("\\[c0\\]$", "[e0]", met.ids)
+    met.scoef <- as.numeric(rxn.info[, 1])
+    met.name <- gsub("-c0$", "-e0", paste0(str_replace_all(rxn.info[, 5], "\\\\\"", ""), "-", met.comp.n))
+    met.name <- gsub("-c0$", "-e0", met.name)
+    met.name[met.name == "-e0" | met.name == ""] <- met.ids[met.name == "-e0" | met.name == ""]
+
+    is.rev <- db.row$reversibility %in% c("<", "=")
+    only.backwards <- db.row$reversibility == "<"
+
+    mod <- addReact(model = mod,
+                    id = new.id,
+                    met = met.ids,
+                    Scoef = met.scoef,
+                    metComp = gsub(".*\\[(.*)\\]$", "\\1", met.ids),
+                    ub = ifelse(only.backwards, 0, COBRAR_SETTINGS("MAXIMUM")),
+                    lb = ifelse(is.rev, -COBRAR_SETTINGS("MAXIMUM"), 0),
+                    reactName = paste0(db.row$name, " (extracellular, detected)"),
+                    metName = met.name)
+
+    j <- which(mod@react_id == new.id)
+    mod@gprRules[j] <- gpr
+    mod@genes[[j]] <- unique(g$gene)
+    mod <- set_exo_attr(mod, j, paste0(seed.id, "_c0"), paste(ecs, collapse = ";"), hit.cats, exo.tbl)
+    detected <- detected + 1
+  }
+
+  cat("Detected", detected, "exoenzyme reactions in genome candidates and added them to e0\n")
   return(mod)
 }
