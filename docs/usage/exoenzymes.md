@@ -144,6 +144,20 @@ the SBML output, so downstream tools can build enzyme constraints (`sum(v) <= kc
 without changing gapseq itself. Note that gapseq itself does not apply enzyme constraints;
 it only annotates the parameters.
 
+## Testing with dynamic FBA
+
+To see polymer utilization over time (e.g. diauxic use of glucose before starch), a small
+dynamic FBA runner is provided:
+
+```bash
+Rscript unit/dynfba_exoenzymes.R results/myb71.RDS dat/media/M9_lowglu_starch_protein.csv dyn_out 30 0.1
+```
+
+It gap-filled-model FBA iteratively updates biomass and extracellular substrate
+concentrations (glucose `cpd00027`, starch `cpd90003`, protein `cpd11463` are tracked) and
+writes the trajectory to `dyn_out-dynfba.tsv`. `dat/media/M9_lowglu_starch_protein.csv` is a
+ready-made medium with a little glucose plus starch and protein.
+
 ## Troubleshooting
 
 - **"Added 0 extracellular exoenzyme reactions"**: your draft contains no reaction with a
