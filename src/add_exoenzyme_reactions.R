@@ -62,7 +62,7 @@ add_exoenzyme_reactions <- function(mod, script.dir, exo.mode = "auto", exo.cats
     hit.cats <- character(0)
     for (cat in names(ec.list)) {
       exo.ecs <- ec.list[[cat]]
-      if (any(vapply(exo.ecs, function(e) any(ecs == e | grepl(paste0("^", e, "\\." ), ecs)), logical(1)))) {
+      if (any(vapply(exo.ecs, function(e) any(ecs == e | (nchar(ecs) > nchar(e) & substr(ecs, 1, nchar(e)) == e & substr(ecs, nchar(e) + 1, nchar(e) + 1) == ".")), logical(1)))) {
         hit.cats <- c(hit.cats, cat)
       }
     }
@@ -93,7 +93,7 @@ add_exoenzyme_reactions <- function(mod, script.dir, exo.mode = "auto", exo.cats
                     id = new.id,
                     met = met.ids.e0,
                     Scoef = scoef,
-                    metComp = rep(which(mod@mod_compart == "e0"), length(met.ids.e0)),
+                    metComp = rep(mod@mod_compart[which(mod@mod_compart == "e0")], length(met.ids.e0)),
                     ub = mod@ub[i],
                     lb = mod@lb[i],
                     reactName = paste0(mod@react_name[i], " (extracellular)"),
