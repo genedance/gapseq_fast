@@ -257,3 +257,49 @@ detect_exoenzyme_reactions <- function(mod, dt, dt_genes, script.dir, exo.mode =
   cat("Detected", detected, "exoenzyme reactions in genome candidates and added them to e0\n")
   return(mod)
 }
+
+add_exoenzyme_protein_cost <- function(mod, script.dir, exo.cats = NULL, exo.kinetics = NULL,
+                                       f.prot = 0.05, ptot.g = 0.5, mw.kda = 50) {
+  exo.tbl <- load_exo_table(script.dir, exo.cats, exo.kinetics)
+  ra <- mod@react_attr
+  exo.rxns <- which(ra$gs.origin == 10 & grepl("_e0$", mod@react_id) & !grepl("^EX_", ra$seed))
+  if (length(exo.rxns) == 0) {
+    cat("No exoenzyme reactions for protein-cost modeling\n")
+    return(mod)
+  }
+  mw.g.per.mmol <- mw.kda
+  budget.per.enzyme <- f.prot * ptot.g / mw.g.per.mmol / length(exo.rxns)
+  c0.comp <- mod@mod_compart[which(mod@mod_compart == "c0")]
+  e0.comp <- mod@mod_compart[which(mod@mod_compart == "e0")]
+  S <- as(mod@S, "dgCMatrix")
+  for (i in exo.rxns) {
+    rid <- mod@react_id[i]
+    kcat <- ra$kcat[i]
+    if (is.na(kcat) || kcat <= 0) kcat <- 50
+    emet <- paste0("exoE_", ra$seed[i])
+    mod <- addReact(model = mod, id = paste0("syn_", emet, "_c0"),
+                    met = paste0(emet, "[c0]"), Scoef = 1, lb = 0,
+                    ub = budget.per.enzyme, metComp = c0.comp,
+                    reactName = paste0("Exoenzyme synthesis ", emet))
+    mod <- addReact(model = mod, id = paste0("sec_", emet),
+                    met = c(paste0(emet, "[c0]"), paste0(emet, "[e0]")),
+                    Scoef = c(-1, 1), lb = 0, ub = COBRAR_SETTINGS("MAXIMUM"),
+                    metComp = c(c0.comp, e0.comp),
+                    reactName = paste0("Exoenzyme secretion ", emet))
+    S <- as(mod@S, "dgCMatrix")
+    j <- which(mod@react_id == rid)
+    m.row <- which(mod@met_id == paste0(emet, "[e0]"))
+    S[m.row, j] <- -1 / kcat
+    mod@S <- S
+    for (syn.id in c(paste0("syn_", emet, "_c0"), paste0("sec_", emet))) {
+      k <- which(mod@react_id == syn.id)
+      mod@react_attr$gs.origin[k] <- 10
+      mod@react_attr$seed[k] <- ra$seed[i]
+      mod@react_attr$exo.category[k] <- ra$exo.category[i]
+      mod@react_attr$kcat[k] <- kcat
+    }
+  }
+  cat("Added GECKO-style enzyme production cost for", length(exo.rxns),
+      "exoenzymes (budget per enzyme:", round(budget.per.enzyme, 6), "mmol/gDW)\n")
+  return(mod)
+}

@@ -17,7 +17,7 @@ suppressMessages(require(data.table))
 
 build_draft_model_from_blast_results <- function(blast.res, transporter.res, biomass = "auto", model.name = NA,
                                                  script.dir, high.evi.rxn.BS = 200, pathway.pred = NA, min.bs.for.core = 50,
-                                                 exo.mode = "auto", exo.cats = NULL, exo.kinetics = NULL) {
+                                                 exo.mode = "auto", exo.cats = NULL, exo.kinetics = NULL, exo.cost = FALSE) {
 
   # if biomass is "auto" get the taxonomy/Gram info from the input files
   findheader <- readLines(blast.res, n = 3)
@@ -332,6 +332,7 @@ build_draft_model_from_blast_results <- function(blast.res, transporter.res, bio
 
   mod <- add_exoenzyme_reactions(mod, script.dir, exo.mode = exo.mode, exo.cats = exo.cats, kinetics.file = exo.kinetics)
   mod <- detect_exoenzyme_reactions(mod, dt, dt_genes, script.dir, exo.mode = exo.mode, exo.cats = exo.cats, exo.kinetics = exo.kinetics, min.bs = min.bs.for.core)
+  if (exo.cost) mod <- add_exoenzyme_protein_cost(mod, script.dir, exo.cats = exo.cats, exo.kinetics = exo.kinetics)
 
   mod <- add_missing_exchanges(mod)
 
@@ -380,6 +381,7 @@ spec <- matrix(c(
   'exoenzymes', 'x', 2, "character", "Exoenzyme handling: 'auto' (default; all reactions with a known exoenzyme EC get an extracellular copy), 'none' (disabled), or path to a file with one secreted gene ID per line (only those genes' reactions are externalized). See docs/usage/exoenzymes.md.",
   'exo.categories', 'X', 2, "character", "Comma-separated subset of polymer categories from dat/exoenzymes.tsv to consider (e.g. 'starch,protein,phytate'). Default: all.",
   'exo.kinetics', 'k', 2, "character", "Optional TSV with kcat_s/km_mM overrides per category or ec column, used to annotate extracellular exoenzyme reactions for enzyme-constrained (GECKO-style) modeling. Default: values from dat/exoenzymes.tsv.",
+  'exo.cost', 'E', 2, "logical", "Add GECKO-style enzyme production cost: each extracellular exoenzyme reaction gets a synthesis+secretion pair and its flux is coupled to the enzyme pool via kcat (v <= kcat * E). Default: FALSE (enzymes free).",
   'help' , 'h', 0, "logical", "help"
 ), ncol = 5, byrow = T)
 
@@ -407,6 +409,7 @@ if ( is.null(opt$pathway.pred) ) { opt$pathway.pred = NA }
 if ( is.null(opt$exoenzymes) ) { opt$exoenzymes = "auto" }
 if ( is.null(opt$exo.categories) ) { opt$exo.categories = NA }
 if ( is.null(opt$exo.kinetics) ) { opt$exo.kinetics = NA }
+if ( is.null(opt$exo.cost) ) { opt$exo.cost = FALSE } else { opt$exo.cost = TRUE }
 
 # Arguments:
 blast.res         <- opt$blast.res
@@ -421,6 +424,7 @@ sbml.no.output    <- opt$sbml.no.output
 exo.mode          <- opt$exoenzymes
 exo.cats          <- opt$exo.categories
 exo.kinetics      <- opt$exo.kinetics
+exo.cost          <- opt$exo.cost
 
 # create output directory if not already there
 dir.create(output.dir, recursive = TRUE, showWarnings = FALSE)
@@ -448,7 +452,8 @@ if(!(biomass %in% c("auto","Auto","pos","neg","archaea","Archaea","bacteria",
                                               pathway.pred = pathway.pred,
                                               exo.mode = exo.mode,
                                               exo.cats = exo.cats,
-                                              exo.kinetics = exo.kinetics)
+                                              exo.kinetics = exo.kinetics,
+                                              exo.cost = exo.cost)
 
   # remove empty subsystems
   subsRm <- which(apply(mod@subSys,2,FUN = function(x) all(x==FALSE)))

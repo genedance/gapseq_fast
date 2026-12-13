@@ -146,8 +146,16 @@ The default values are best-guess placeholders; replace them with measured or
 BRENDA-derived values for quantitative work. The annotations are stored in the draft RDS
 (`react_attr$kcat`, `react_attr$km`, `react_attr$exo.category`, `gs.origin = 10`) and in
 the SBML output, so downstream tools can build enzyme constraints (`sum(v) <= kcat * E`)
-without changing gapseq itself. Note that gapseq itself does not apply enzyme constraints;
-it only annotates the parameters.
+without changing gapseq itself.
+
+With `-E` (off by default), gapseq applies a GECKO-style enzyme production cost directly:
+each extracellular exoenzyme reaction `<rxn>_e0` gets a synthesis reaction
+(`syn_exoE_<rxn>_c0`, bounded by a per-enzyme proteome budget
+`f_prot * Ptot / MW / n_enzymes`, defaults 0.05 * 0.5 g/gDW / 50 kDa) and a secretion
+reaction (`sec_exoE_<rxn>`), and the e0 reaction consumes `exoE_<rxn>[e0]` with coefficient
+`-1/kcat`, so `v <= kcat * E`. This makes exoenzyme production costly for the producer —
+the effect visible as a defector (non-producer) fitness advantage in community simulations
+(`unit/community_dynfba.R`).
 
 ## Rules of the extracellular pool (`e0`)
 
