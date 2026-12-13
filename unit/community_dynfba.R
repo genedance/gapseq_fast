@@ -90,6 +90,14 @@ track.idx <- match(track.ex, comm.rxns)
 track.max <- media$maxFlux[match(gsub("^EX_|_e0$", "", track.ex), media$compounds)]
 track.max[is.na(track.max)] <- 0
 
+track.cpd.id <- gsub("^EX_|_e0$", "", track.ex)
+exo.tsv <- file.path(dirname(normalizePath(commandArgs(trailingOnly = FALSE)[grep("--file=", commandArgs(trailingOnly = FALSE))])), "../dat/exoenzymes.tsv")
+if (!file.exists(exo.tsv)) exo.tsv <- "/workspace/github__genedance__gapseq_fast/dat/exoenzymes.tsv"
+exo.tbl <- fread(exo.tsv)
+km.map <- setNames(as.numeric(exo.tbl$km_mM), exo.tbl$polymer_cpd)
+track.km <- ifelse(track.cpd.id %in% names(km.map), km.map[track.cpd.id], 1)
+track.km[is.na(track.km)] <- 1
+
 enz.scale <- 5
 
 run.ratio <- function(ratio) {
@@ -100,8 +108,9 @@ run.ratio <- function(ratio) {
   S.v <- setNames(as.numeric(track.max), track.ex)
   for (step in 1:(hours / dt)) {
     for (k in seq_along(track.ex)) {
-      cap <- if (track.max[k] > 0) -track.max[k] else -Inf
-      lb.v[track.idx[k]] <<- max(cap, -S.v[k] / dt)
+      vmax <- if (track.max[k] > 0) track.max[k] else 1000
+      mm <- vmax * S.v[k] / (track.km[k] + S.v[k])
+      lb.v[track.idx[k]] <<- -min(mm, S.v[k] / dt)
     }
     ub.v[amyl.all] <<- enz.scale * X1
     solve.step <- function(L) {
@@ -109,14 +118,13 @@ run.ratio <- function(ratio) {
                          A = S.comm, lhs = rep(0, nrow(S.comm)), rhs = rep(0, nrow(S.comm)),
                          types = rep(1L, length(comm.rxns)), maximum = TRUE)
     }
-    ow <- obj.v; ow[] <- 0
-    ow[match(paste0(obj.rxn, "_s1"), comm.rxns)] <- X1
-    ow[match(paste0(obj.rxn, "_s2"), comm.rxns)] <- X2
-    res <- solve.step(ow)
+    res <- solve.step(obj.v)
     if (res$status != 7L) break
     fl <- res$primal_solution
-    mu1 <- fl[match(paste0(obj.rxn, "_s1"), comm.rxns)]
-    mu2 <- fl[match(paste0(obj.rxn, "_s2"), comm.rxns)]
+    o1 <- obj.v; o1[] <- 0; o1[match(paste0(obj.rxn, "_s1"), comm.rxns)] <- 1
+    o2 <- obj.v; o2[] <- 0; o2[match(paste0(obj.rxn, "_s2"), comm.rxns)] <- 1
+    mu1 <- solve.step(o1)$primal_solution[match(paste0(obj.rxn, "_s1"), comm.rxns)]
+    mu2 <- solve.step(o2)$primal_solution[match(paste0(obj.rxn, "_s2"), comm.rxns)]
     S.v <- S.v + fl[track.idx] * (X1 + X2) * dt
     S.v[S.v < 1e-12] <- 0
     X1 <- X1 + mu1 * X1 * dt
