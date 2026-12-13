@@ -149,6 +149,28 @@ the SBML output, so downstream tools can build enzyme constraints (`sum(v) <= kc
 without changing gapseq itself. Note that gapseq itself does not apply enzyme constraints;
 it only annotates the parameters.
 
+## Rules of the extracellular pool (`e0`)
+
+These semantics are implemented in the draft construction and the test runners:
+
+1. **One shared pool per model.** All `e0` metabolites of a model form a single pool. Every
+   reaction and exchange of that model draws from the same pool — e.g. glucose released by an
+   extracellular amylase and glucose supplied via the medium are the same pool variable.
+2. **Private across organisms.** Each gapseq model has its own `e0`. Nothing crosses between
+   separately reconstructed genomes unless the models are coupled into a community model with a
+   shared `e0` (see `unit/community_dynfba.R` for a two-species example).
+3. **Exchange bounds define the medium.** `EX_<cpd>_e0` reactions with `lb = 0` allow only
+   secretion; uptake requires the compound to be in the medium (`constrain.model` sets
+   `lb = -maxFlux`). Polymer exchanges for all categories in `dat/exoenzymes.tsv` are created
+   automatically (`gs.origin = 10`).
+4. **Exoenzyme reactions act on the pool.** Externalized reactions (`<rxn>_e0`) consume/produce
+   `e0` metabolites only; in a community they are public goods — their products enter the shared
+   pool and are available to all species.
+5. **Dynamic simulations** (`unit/dynfba_exoenzymes.R`, `unit/community_dynfba.R`) update the
+   pool each time step with the signed exchange fluxes × biomass × dt, optionally with
+   Michaelis-Menten uptake `v ≤ Vmax·S/(Km+S)` (Km from `dat/exoenzymes.tsv` or the `-k`
+   override file).
+
 ## Testing with dynamic FBA
 
 To see polymer utilization over time (e.g. diauxic use of glucose before starch), a small
