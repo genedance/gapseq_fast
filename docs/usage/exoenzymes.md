@@ -14,6 +14,25 @@ is copied, and exchange reactions for the polymer (`EX_<cpd>_e0`) are created au
 by the existing `add_missing_exchanges` step. Transport of the resulting monomers into the
 cell reuses the standard transporter predictions — no new transporter code is needed.
 
+## Quick start
+
+```bash
+# 1. Reconstruct a model that can grow on starch as sole carbon source
+gapseq doall -m dat/media/M9_starch.csv -f results toy/myb71.faa.gz
+
+# 2. Check that extracellular exoenzyme reactions were added (watch for this line in the output)
+#    "Added N extracellular exoenzyme reactions"
+
+# 3. Inspect the draft model in R
+Rscript -e 'm <- readRDS("results/myb71-draft.RDS"); ra <- m@react_attr; \
+  cat("exoenzyme e0 reactions:", sum(ra$gs.origin == 10 & !grepl("^EX_", ra$seed), na.rm = TRUE), "\n"); \
+  cat("starch exchange present:", "EX_cpd90003_e0" %in% m@react_id, "\n"); \
+  print(ra[ra$gs.origin == 10 & !grepl("^EX_", ra$seed), .(seed, ec, exo.category, kcat, km)])'
+```
+
+Other ready-made polymer media: `dat/media/M9_protein.csv` (protein as C/N source),
+`dat/media/M9_phytate.csv` (phytate as phosphate source).
+
 ## Polymer categories
 
 `dat/exoenzymes.tsv` covers the 10 most common polymer categories, each with a custom
@@ -35,12 +54,33 @@ display `name`, the SEED polymer compound (`polymer_cpd`), representative hydrol
 
 EC entries act as prefixes: `3.4.21` matches `3.4.21.4` (trypsin) etc.
 
-## Usage
+### Adding your own polymer
+
+Append one line to `dat/exoenzymes.tsv` (tab-separated):
+
+```
+mylipid	Triglyceride	cpdXXXXX	Triglyceride	cpd00149;cpd00001	Glycerol;H2O	3.1.1.3	30	2
+```
+
+Find the SEED compound ID for your polymer in `dat/seed_metabolites_edited.tsv` (column `id`)
+and use the EC numbers of the corresponding hydrolases. Then use the compound ID in your
+medium file (next section).
+
+## Usage and options
 
 The feature is on by default (`-x auto`) in `gapseq draft` and `gapseq doall`:
 
 ```bash
 gapseq doall -m dat/media/M9_starch.csv toy/myb71.faa.gz
+
+# restrict to certain polymer categories
+gapseq doall -m my_medium.csv -X starch,protein,phytate toy/myb71.faa.gz
+
+# only externalize enzymes whose genes are predicted secreted (one gene ID per line)
+gapseq doall -m my_medium.csv -x secretome.txt toy/myb71.faa.gz
+
+# disable the feature
+gapseq doall -x none toy/myb71.faa.gz
 ```
 
 Options (also available in `gapseq draft`):
@@ -48,39 +88,74 @@ Options (also available in `gapseq draft`):
 - `-x auto|none|<file>` — `auto` externalizes all reactions with a known exoenzyme EC
   (best guess, no secretion prediction required). `none` disables the feature. A file
   path restricts externalization to reactions whose genes appear in the file (one gene ID
-  per line), e.g. a SignalP/secretome prediction.
-- `-X starch,protein,phytate` — restrict to a subset of categories.
-- `-k <file.tsv>` — TSV with `category` (or `ec`) plus `kcat_s` and `km_mM` columns to
-  override the default kinetic parameters.
+  per line, `#` comments allowed), e.g. a SignalP/secretome prediction:
+  ```
+  # secretome.txt
+  MYb71_2_2135
+  MYb71_4_0892
+  ```
+- `-X starch,protein,phytate` — restrict to a subset of categories from `dat/exoenzymes.tsv`.
+- `-k <file.tsv>` — TSV with a `category` (or `ec`) column plus `kcat_s` and `km_mM`
+  columns to override the default kinetic parameters (see below).
 
 ## Media with polymers (custom compound identity)
 
 Media files are CSV/TSV with columns `compounds,name,maxFlux`; the `name` column gives the
-compound a custom, human-readable identity. Use the `polymer_cpd` IDs above, e.g.
-`dat/media/M9_starch.csv`:
+compound a custom, human-readable identity. Use the `polymer_cpd` IDs from the table above.
+Copy an existing medium and replace the carbon source:
 
+```bash
+sed 's/^cpd00027,D-Glucose,5$/cpd90003,Starch,10/' dat/media/MM_glu.csv > my_starch_medium.csv
+head -5 my_starch_medium.csv
+```
 ```
 compounds,name,maxFlux
+cpd00001,H2O,100
+cpd00007,O2,10
+cpd00009,Phosphate,100
 cpd90003,Starch,10
-...
 ```
 
-Example media shipped in `dat/media/`: `M9_starch.csv` (starch as carbon source),
-`M9_protein.csv` (protein as carbon/nitrogen source), `M9_phytate.csv` (phytate as
-phosphate source). During gap-filling the polymer exchange is then allowed and growth is
-predicted if the genome encodes the required exoenzyme plus uptake of the hydrolysis
-products.
+Then use it: `gapseq doall -m my_starch_medium.csv toy/myb71.faa.gz`. During gap-filling
+the polymer exchange is allowed and growth is predicted only if the genome encodes the
+required exoenzyme **and** uptake of the hydrolysis products (e.g. maltose/glucose
+transporters for starch).
 
 ## Kinetics / enzyme-constrained modeling (GECKO-style)
 
 Constraint-based models normally assume unlimited enzyme capacity. To make exoenzyme
 capacity explicit (as in GECKO/ecModels), every extracellular exoenzyme reaction is
 annotated in the model's reaction attributes with `kcat` (1/s) and `km` (mM) taken from
-`dat/exoenzymes.tsv` or overridden via `-k`. The default values are best-guess
-placeholders; replace them with measured or BRENDA-derived values for quantitative work.
-The annotations are stored in the draft RDS (`react_attr$kcat`, `react_attr$km`,
-`react_attr$exo.category`, `gs.origin = 10`) and in the SBML output, so downstream tools
-can build enzyme constraints (`sum(v) <= kcat * E`) without changing gapseq itself.
+`dat/exoenzymes.tsv` or overridden via `-k`. Example override file `my_kinetics.tsv`:
+
+```
+category	kcat_s	km_mM
+starch	250	1.5
+```
+
+```
+gapseq draft -r myb71-all-Reactions.tbl -t myb71-Transporter.tbl -k my_kinetics.tsv ...
+```
+
+The default values are best-guess placeholders; replace them with measured or
+BRENDA-derived values for quantitative work. The annotations are stored in the draft RDS
+(`react_attr$kcat`, `react_attr$km`, `react_attr$exo.category`, `gs.origin = 10`) and in
+the SBML output, so downstream tools can build enzyme constraints (`sum(v) <= kcat * E`)
+without changing gapseq itself. Note that gapseq itself does not apply enzyme constraints;
+it only annotates the parameters.
+
+## Troubleshooting
+
+- **"Added 0 extracellular exoenzyme reactions"**: your draft contains no reaction with a
+  listed exoenzyme EC. Check the ECs in your `-all-Reactions.tbl` (column `ec`), or add a
+  category/EC to `dat/exoenzymes.tsv`. Reactions added later by gap-filling are not
+  externalized (only draft reactions are).
+- **Polymer in medium but no uptake flux**: the genome likely lacks a transporter for the
+  hydrolysis products (e.g. maltose). Check `*-Transporter.tbl` or let gap-filling add
+  them; verify with the R snippet in Quick start that `EX_<polymer>_e0` exists and that
+  `<rxn>_e0` reactions carry flux in the gap-filled model.
+- **Too many/too few externalized reactions**: use `-X` to restrict categories, or `-x`
+  with a secretome list to externalize only evidence-based secreted enzymes.
 
 ## Limitations
 
