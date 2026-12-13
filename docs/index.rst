@@ -28,6 +28,7 @@ Installation
    /usage/parameters
    /usage/medium
    /usage/exoenzymes
+   /usage/exoenzymes_results
    /usage/output
    /usage/adapt
    /usage/panDraft
