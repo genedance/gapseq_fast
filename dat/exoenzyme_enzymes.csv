@@ -1,0 +1,72 @@
+ec,enzyme_name,category,substrate,monomer_product,cazy_family,source
+3.2.1.1,alpha-amylase,starch,starch (alpha-1;4-glucan),maltose; dextrins,GH13,IUBMB; CAZy GH13
+3.2.1.2,beta-amylase,starch,starch,maltose,GH14,IUBMB; CAZy GH14
+3.2.1.3,glucoamylase (gamma-amylase),starch;glycogen,starch,glucose,GH15,IUBMB; CAZy GH15
+3.2.1.10,oligo-1;6-glucosidase,starch,dextrins,glucose,GH13,IUBMB
+3.2.1.33,isoamylase,glycogen,amylopectin; glycogen,glucose; maltose,GH13,IUBMB
+3.2.1.41,pullulanase,starch;pullulan,pullulan,maltose,GH13,IUBMB; CAZy GH13
+3.2.1.68,isoamylase; cyclomaltodextrinase,glycogen,starch,linear dextrins,GH13,IUBMB
+3.2.1.70,dextranase,dextran;starch,dextran,glucose,GH49,IUBMB; CAZy GH49
+3.2.1.4,endoglucanase,cellulose,cellulose,cellobiose; glucose,GH5/GH9/GH12,IUBMB; CAZy
+3.2.1.6,endo-1;3(4)-beta-glucanase,cellulose;beta-glucan;laminarin,beta-glucan; laminarin,cellobiose; glucose,GH5/GH16/GH17,IUBMB; CAZy
+3.2.1.21,beta-glucosidase,cellulose,cellobiose,glucose,GH1/GH3,IUBMB; CAZy GH1/GH3
+3.2.1.39,endo-beta-1;4-glucanase,beta-glucan,beta-glucan,glucose,GH5,IUBMB
+3.2.1.58,exo-1;3-beta-glucanase,laminarin,laminarin; beta-glucan,glucose,GH5,IUBMB
+3.2.1.74,xyloglucanase,xyloglucan,xyloglucan,xyloglucan oligosaccharides,GH16,IUBMB; CAZy GH16
+3.2.1.91,cellobiohydrolase (exoglucanase),cellulose,cellulose,cellobiose,GH6/GH7,IUBMB; CAZy GH6/GH7
+3.2.1.7,inulinase (exo),inulin,inulin,fructose,GH32,IUBMB; CAZy GH32
+3.2.1.26,inulinase (endo),inulin,inulin,inulobiose; fructose,GH32,IUBMB
+3.2.1.65,levanase,levan,levan,fructose,GH32,IUBMB
+3.2.1.80,beta-fructofuranosidase,inulin;levan,inulin; fructans,fructose,GH32,IUBMB; CAZy GH32
+3.2.1.8,endo-1;4-beta-xylanase,xylan,xylan,xylobiose; xylose,GH10/GH11,IUBMB; CAZy GH10/GH11
+3.2.1.32,endo-1;3-beta-xylanase,xylan,xylan,xylose,GH10/GH30,IUBMB
+3.2.1.37,alpha-L-arabinofuranosidase,xylan,arabinoxylan,arabinose,GH43,IUBMB; CAZy GH43
+3.2.1.55,alpha-L-arabinofuranosidase,xylan;arabinan,arabinan; arabinoxylan,arabinose,GH43/GH51,IUBMB; CAZy
+3.2.1.99,alpha-L-arabinanase,arabinan,arabinan,arabinose,GH43,IUBMB
+3.2.1.14,chitinase,chitin,chitin,GlcNAc oligomers,GH18/GH19,IUBMB; CAZy GH18/GH19
+3.2.1.52,beta-N-acetylhexosaminidase (chitobiase),chitin,chitobiose,GlcNAc,GH3/GH20,IUBMB; CAZy GH3/GH20
+3.2.1.24,beta-mannosidase,mannan;galactomannan,mannan,mannose,GH2,IUBMB; CAZy GH2
+3.2.1.25,beta-mannosidase,mannan;galactomannan,mannan,mannose,GH1/GH2,IUBMB
+3.2.1.78,endo-beta-1;4-mannanase,mannan;galactomannan;glucomannan,mannan,mannose; mannobiose,GH26/GH113,IUBMB; CAZy GH26
+3.2.1.151,xyloglucan endo-transglycosylase/hydrolase,xyloglucan,xyloglucan,xyloglucan oligosaccharides,GH16,IUBMB; CAZy GH16
+3.2.1.15,polygalacturonase,pectin,pectin,galacturonate,GH28,IUBMB; CAZy GH28
+3.2.1.82,endo-1;4-beta-D-galactanase,pectin,arabinogalactan,galactose,GH53,IUBMB
+3.1.1.11,pectin methylesterase,pectin,pectin (methyl ester),methanol; pectate,CE8,IUBMB; CAZy CE8
+4.2.2.2,pectate lyase,pectin,pectate,unsaturated galacturonate,PL1,IUBMB; CAZy PL1
+4.2.2.10,endo-pectin lyase,pectin,pectin,unsaturated galacturonate,PL1/PL9,IUBMB; CAZy PL1
+3.2.1.158,beta-agarase,agar,agar,galactose; neoagarobiose,GH16/GH86,CAZy GH16/GH86
+4.2.2.3,alginate lyase,alginate,alginate,unsaturated uronic acid,PL5/PL7/PL18,IUBMB; CAZy PL
+4.2.2.11,alginate lyase,alginate,alginate,unsaturated uronic acid,PL6/PL15,IUBMB
+3.2.1.35,hyaluronidase (endo),hyaluronan,hyaluronan,GlcNAc-glucuronate oligomers,GH56,IUBMB; CAZy GH56
+4.2.2.1,hyaluronate lyase,hyaluronan,hyaluronan,unsaturated disaccharides,PL8,IUBMB; CAZy PL8
+4.2.2.4,chondroitin ABC lyase,chondroitin,chondroitin,unsaturated disaccharides,PL8/PL29,IUBMB; CAZy
+4.2.2.5,chondroitin AC lyase,chondroitin,chondroitin,unsaturated disaccharides,PL8,IUBMB; CAZy
+3.2.1.147,xanthanase,xanthan,xanthan,oligosaccharides,-,IUBMB
+4.2.2.12,xanthan lyase,xanthan,xanthan,pyruvylated oligosaccharides,-,IUBMB
+3.4.11,aminopeptidase,protein,protein,amino acids,MEROPS M families,IUBMB; MEROPS
+3.4.14,dipeptidyl-peptidase,protein,peptides,amino acids,-,IUBMB
+3.4.16,glutamyl aminopeptidase,protein,protein,glutamate + peptide,-,IUBMB
+3.4.17,metalloendopeptidase,protein,protein,peptides,MEROPS M,IUBMB; MEROPS
+3.4.21,serine protease (trypsin/chymotrypsin family),protein,protein,peptides,MEROPS S1,IUBMB; MEROPS S1
+3.4.22,cysteine protease,protein,protein,peptides,MEROPS C1/C2,IUBMB; MEROPS
+3.4.23,aspartic protease,protein,protein,peptides,MEROPS A1,IUBMB; MEROPS
+3.4.24,metalloprotease,protein,protein,peptides,MEROPS M,IUBMB; MEROPS
+3.4.25,threonine protease,protein,protein,peptides,MEROPS T1,IUBMB
+3.1.21.1,deoxyribonuclease I,dna,DNA,deoxynucleotides,-,IUBMB
+3.1.22.1,deoxyribonuclease II,dna,DNA,deoxynucleotides,-,IUBMB
+3.1.26,endo/exodeoxyribonuclease,dna,DNA,deoxynucleotides,-,IUBMB
+3.1.30.1,endoribonuclease,dna;rna,nucleic acids,nucleotides,-,IUBMB
+3.1.27,endoribonuclease (RNase),rna,RNA,ribonucleotides,-,IUBMB
+3.1.1.3,lipase,triglyceride,triacylglycerol,fatty acids + glycerol,AB hydrolase,IUBMB
+3.1.1.34,lipase B,triglyceride,triacylglycerol,fatty acids + glycerol,-,IUBMB
+3.1.1.4,phospholipase A,phospholipid,phospholipid,fatty acid + lysophospholipid,-,IUBMB
+3.1.4.11,phospholipase A2,phospholipid,phospholipid,fatty acid + lysophospholipid,-,IUBMB
+3.1.4.14,phospholipase A1,phospholipid,phospholipid,fatty acid + lysophospholipid,-,IUBMB
+3.1.1.74,cutinase,cutin,cutin,fatty acids,CE5,IUBMB; CAZy CE5
+3.1.3.2,acid phosphatase,phytate,phytate,inositol + phosphate,-,IUBMB
+3.1.3.8,3-phytase,phytate,phytate,inositol phosphates + phosphate,-,IUBMB
+3.1.3.26,4-phytase,phytate,phytate,inositol phosphates + phosphate,-,IUBMB
+1.10.3.2,laccase,lignin,lignin,oxidized aromatic monomers,AA1,IUBMB; CAZy AA1
+1.11.1.13,manganese peroxidase,lignin,lignin,oxidized lignin fragments,AA2,IUBMB; CAZy AA2
+1.11.1.14,lignin peroxidase,lignin,lignin,oxidized lignin fragments,AA2,IUBMB; CAZy AA2
+1.11.1.16,versatile peroxidase,lignin,lignin,oxidized lignin fragments,AA2,IUBMB; CAZy AA2
