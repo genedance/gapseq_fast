@@ -27,6 +27,7 @@ Installation
    /usage/basics
    /usage/parameters
    /usage/medium
+   /usage/exoenzymes
    /usage/output
    /usage/adapt
    /usage/panDraft
