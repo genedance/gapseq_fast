@@ -1,0 +1,11 @@
+category	name	polymer_cpd	polymer_name	product_cpd	product_name	ec	kcat_s	km_mM
+starch	Starch	cpd90003	Starch	cpd11594;cpd00179;cpd00027	Dextrin;Maltose;D-Glucose	3.2.1.1;3.2.1.2;3.2.1.3;3.2.1.10;3.2.1.41;3.2.1.68;3.2.1.70	100	10
+glycogen	Glycogen	cpd00155	Glycogen	cpd00179;cpd00027	Maltose;D-Glucose	3.2.1.1;3.2.1.3;3.2.1.33;3.2.1.68	100	10
+cellulose	Cellulose	cpd90020	Cellulose	cpd00158;cpd00027	Cellobiose;D-Glucose	3.2.1.4;3.2.1.6;3.2.1.21;3.2.1.91	100	10
+chitin	Chitin	cpd11683	Chitin	cpd00122	N-Acetyl-D-glucosamine	3.2.1.14;3.2.1.52	80	5
+xylan	Xylan	cpd90021	Xylan	cpd26831;cpd01487	D-Xylose	3.2.1.8;3.2.1.32;3.2.1.37;3.2.1.55	80	5
+pectin	Pectin	cpd27519	Pectin	cpd00280	D-Galacturonate	3.2.1.15;3.2.1.82;4.2.2.2;4.2.2.10	60	5
+protein	Protein	cpd11463	Protein	cpd11608	Peptide	3.4.11;3.4.14;3.4.16;3.4.17;3.4.21;3.4.22;3.4.23;3.4.24;3.4.25	50	20
+dna	DNA	cpd11461	DNA	cpd00438	Deoxyadenosine	3.1.21.1;3.1.21.2;3.1.22.1;3.1.26;3.1.30.1	40	5
+rna	RNA	cpd11462	RNA	cpd00182	Adenosine	3.1.26;3.1.27	40	5
+phytate	Phytate	cpd00885	Phytate	cpd00121;cpd00009	myo-Inositol;Phosphate	3.1.3.2;3.1.3.8;3.1.3.26	20	2
