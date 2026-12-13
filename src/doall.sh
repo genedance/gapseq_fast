@@ -12,6 +12,10 @@ taxonomy="auto"
 user_temp_opt=""
 verbose=0
 force_offline=false
+exo_mode="auto"
+exo_cats=""
+exo_kinetics=""
+exo_cost=false
 
 userdir=false
 
@@ -46,12 +50,16 @@ usage()
     echo "  -O Force offline mode (default: $force_offline)"
     echo "  -K Number of threads. If option is not provided, number of available CPUs will be automatically determined."
     echo "  -A Tool to be used for sequence alignments (blast, mmseqs2, diamond; default: $aliTool)"
+    echo "  -x Exoenzyme handling: 'auto' (default), 'none', or file with secreted gene IDs"
+    echo "  -X Comma-separated polymer categories to consider (default: all; see dat/exoenzymes.tsv)"
+    echo "  -k Optional TSV with kcat_s/km_mM overrides for exoenzyme reactions"
+    echo "  -E Add GECKO-style enzyme production cost (synthesis+secretion, kcat-coupled)"
     echo ""
 exit 1
 }
 
 OPTIND=1         # Reset in case getopts has been used previously in the shell.
-while getopts "h?b:i:c:l:t:m:f:v:OD:T:K:A:" opt; do
+while getopts "h?b:i:c:l:t:m:f:v:OD:T:K:A:x:X:k:E" opt; do
     case "$opt" in
     h|\?)
         usage
@@ -103,6 +111,18 @@ while getopts "h?b:i:c:l:t:m:f:v:OD:T:K:A:" opt; do
             exit 1
         fi
         ;;
+    x)
+        exo_mode=$OPTARG
+        ;;
+    X)
+        exo_cats=$OPTARG
+        ;;
+    k)
+        exo_kinetics=$OPTARG
+        ;;
+    E)
+        exo_cost=true
+        ;;
     esac
 done
 shift $((OPTIND-1))
@@ -135,7 +155,7 @@ id="${base%.*}"
 
 $dir/gapseq_find.sh -v $verbose -b $bitcutoff -p all -t $taxonomy -K $n_threads -A $aliTool -f $output_dir $user_temp_opt $([ "$force_offline" = true ] && echo -O) $([ "$userdir" = true ] && echo -D $seqdb) "$file"
 $dir/transporter.sh -v $verbose -b $bitcutoff -K $n_threads -A $aliTool -f $output_dir $user_temp_opt "$file"
-Rscript $dir/generate_GSdraft.R -r "$output_dir/$id-all-Reactions.tbl" -t "$output_dir/$id-Transporter.tbl" -u $bitcutoff -l $min_bs_core -p "$output_dir/$id-all-Pathways.tbl" -b $taxonomy -f $output_dir
+Rscript $dir/generate_GSdraft.R -r "$output_dir/$id-all-Reactions.tbl" -t "$output_dir/$id-Transporter.tbl" -u $bitcutoff -l $min_bs_core -p "$output_dir/$id-all-Pathways.tbl" -b $taxonomy -f $output_dir -x "$exo_mode" $([ -n "$exo_cats" ] && echo -X "$exo_cats") $([ -n "$exo_kinetics" ] && echo -k "$exo_kinetics") $([ "$exo_cost" = true ] && echo -E)
 if [ $medium == "auto" ]; then
     Rscript $dir/predict_medium.R -m "$output_dir/${id}-draft.RDS" -p "$output_dir/$id-all-Pathways.tbl" -f $output_dir
     medium="$output_dir/${id}-medium.csv"

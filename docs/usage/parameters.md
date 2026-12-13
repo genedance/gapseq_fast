@@ -33,3 +33,11 @@ We recommend using a value between 50 (default) and 100 for **`l`** and 200 (def
 The parameter **`b`** in `gapseq fill` denotes the bitscore threshold above which associated reactions are considered as core candidate reactions for gapfilling. Those reactions are considered for the gapfilling steps 1 (enabling growth), 2/2b (Biomass component biosynthesis gapfilling), 3 (alternative energy sources gapfilling), and 4 (potential metabolic (by)-products). Reactions with bitscores below **`b`** are only considered for the initial gapfilling step 1 (enable growth).
 
 For details concerning the gapfilling algorithm, please refer to the gapseq manuscript and/or source code. 
+
+#### Parameters `-x`, `-X` and `-k` in `gapseq draft` and `gapseq doall`
+
+These parameters control the modeling of **exoenzymes** (secreted polymer-degrading enzymes); see [Exoenzymes and polymer degradation](../usage/exoenzymes) for a full guide.
+
+- **`-x`**: `auto` (default) adds an extracellular copy of every draft reaction with a known exoenzyme EC; `none` disables this; a file path restricts it to reactions whose genes are listed in the file (e.g. a SignalP secretome prediction).
+- **`-X`**: comma-separated subset of polymer categories from `dat/exoenzymes.tsv` to consider (default: all).
+- **`-k`**: optional TSV with `kcat_s`/`km_mM` overrides per `category` (or `ec`) to annotate extracellular exoenzyme reactions for enzyme-constrained (GECKO-style) modeling.
