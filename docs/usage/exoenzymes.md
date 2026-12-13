@@ -42,24 +42,22 @@ Other ready-made polymer media: `dat/media/M9_protein.csv` (protein as C/N sourc
 
 ## Polymer categories
 
-`dat/exoenzymes.tsv` covers the 10 most common polymer categories, each with a custom
-display `name`, the SEED polymer compound (`polymer_cpd`), representative hydrolysis
-`product_cpd`s, the matching exoenzyme EC numbers, and default kinetic parameters:
+Two data files (plain delimited tables, not inline in code) define the exoenzyme database:
 
-| category | polymer | example exoenzyme ECs |
-|---|---|---|
-| starch | `cpd90003` | 3.2.1.1, 3.2.1.2, 3.2.1.3, 3.2.1.41 |
-| glycogen | `cpd00155` | 3.2.1.3, 3.2.1.33, 3.2.1.68 |
-| cellulose | `cpd90020` | 3.2.1.4, 3.2.1.21, 3.2.1.91 |
-| chitin | `cpd11683` | 3.2.1.14, 3.2.1.52 |
-| xylan | `cpd90021` | 3.2.1.8, 3.2.1.32, 3.2.1.55 |
-| pectin | `cpd27519` | 3.2.1.15, 4.2.2.2 |
-| protein | `cpd11463` | 3.4.11 – 3.4.25 (proteases/peptidases) |
-| dna | `cpd11461` | 3.1.21.1, 3.1.26, 3.1.30.1 |
-| rna | `cpd11462` | 3.1.26, 3.1.27 |
-| phytate | `cpd00885` | 3.1.3.2, 3.1.3.8, 3.1.3.26 |
+- **`dat/exoenzymes.tsv`** — the table the pipeline reads. One row per polymer **category**
+  (canonical form: one polymer substrate → one representative monomer/oligomer product), with
+  a custom display `name`, the SEED polymer compound (`polymer_cpd`), `product_cpd`s, the
+  matching exoenzyme EC numbers, and default `kcat_s`/`km_mM`. 30 categories are covered:
+  starch, glycogen, cellulose, beta-glucan, laminarin, dextran, pullulan, inulin, levan,
+  chitin, xylan, arabinan, mannan, galactomannan, glucomannan, xyloglucan, pectin, agar,
+  alginate, xanthan, hyaluronan, chondroitin, protein, dna, rna, triglyceride, phospholipid,
+  cutin, phytate, lignin.
+- **`dat/exoenzyme_enzymes.csv`** — the detailed literature database: one row per enzyme
+  (71 entries) with `ec`, `enzyme_name`, `category`, `substrate`, `monomer_product`,
+  `cazy_family` (CAZy GH/PL/CE/AA families or MEROPS peptidase families) and `source`
+  (IUBMB / CAZy / MEROPS), e.g. `3.2.1.4,endoglucanase,cellulose,cellulose,cellobiose; glucose,GH5/GH9/GH12,IUBMB; CAZy`.
 
-EC entries act as prefixes: `3.4.21` matches `3.4.21.4` (trypsin) etc.
+EC entries in `exoenzymes.tsv` act as prefixes: `3.4.21` matches `3.4.21.4` (trypsin) etc.
 
 ### Adding your own polymer
 
