@@ -79,7 +79,7 @@ annotated in the model's reaction attributes with `kcat` (1/s) and `km` (mM) tak
 `dat/exoenzymes.tsv` or overridden via `-k`. The default values are best-guess
 placeholders; replace them with measured or BRENDA-derived values for quantitative work.
 The annotations are stored in the draft RDS (`react_attr$kcat`, `react_attr$km`,
-`react_attr$exo.category`, `gs.origin = 8`) and in the SBML output, so downstream tools
+`react_attr$exo.category`, `gs.origin = 10`) and in the SBML output, so downstream tools
 can build enzyme constraints (`sum(v) <= kcat * E`) without changing gapseq itself.
 
 ## Limitations

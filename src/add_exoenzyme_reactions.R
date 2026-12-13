@@ -4,6 +4,8 @@ add_exoenzyme_reactions <- function(mod, script.dir, exo.mode = "auto", exo.cats
 
   exo.tbl <- fread(paste0(script.dir, "/../dat/exoenzymes.tsv"), header = T, sep = "\t",
                    na.strings = c("", "NA"))
+  exo.tbl[, kcat_s := as.numeric(kcat_s)]
+  exo.tbl[, km_mM := as.numeric(km_mM)]
 
   if (!is.null(exo.cats) && !is.na(exo.cats) && exo.cats != "") {
     cats <- trimws(str_split(exo.cats, ",")[[1]])
@@ -45,11 +47,19 @@ add_exoenzyme_reactions <- function(mod, script.dir, exo.mode = "auto", exo.cats
 
   ec.list <- str_split(exo.tbl$ec, ";")
   names(ec.list) <- exo.tbl$category
-  poly.list <- str_split(exo.tbl$polymer_cpd, ";")
-  names(poly.list) <- exo.tbl$category
 
   rxn.ec <- mod@react_attr$ec
   if (is.null(rxn.ec)) rxn.ec <- rep(NA_character_, length(mod@react_id))
+
+  ec.map <- fread(paste0(script.dir, "/../dat/seed_Enzyme_Class_Reactions_Aliases_unique_edited.tsv"),
+                 header = T, sep = "\t", select = c(1, 3), col.names = c("rxns", "ec"))
+  ec.db <- ec.map[, .(seed = unlist(str_split(rxns, "\\|"))), by = .(ec)]
+  ec.db <- ec.db[, .(ec = paste(unique(ec), collapse = ";")), by = "seed"]
+  setkey(ec.db, seed)
+  na.ec <- is.na(rxn.ec) | rxn.ec == ""
+  if (any(na.ec)) {
+    rxn.ec[na.ec] <- ec.db[sub("_c0$", "", mod@react_id[na.ec]), ec]
+  }
 
   added <- 0
   for (i in seq_along(mod@react_id)) {
@@ -68,40 +78,35 @@ add_exoenzyme_reactions <- function(mod, script.dir, exo.mode = "auto", exo.cats
     }
     if (length(hit.cats) == 0) next
 
-    mets <- mod@met_id[which(mod@S[i, ] != 0)]
-    if (!any(paste0(unlist(poly.list[hit.cats]), "[c0]") %in% mets)) next
+    nz <- which(mod@S[, i] != 0)
+    mets <- mod@met_id[nz]
 
+    rxn.genes <- mod@genes[[i]]
     if (!is.null(secreted.genes)) {
-      gpr <- mod@gprAssoc[[rid]]
-      if (is.null(gpr) || !any(gpr)) next
-      genes <- unique(unlist(regmatches(gpr, gregexpr("[A-Za-z0-9_\\.\\-]+", gpr))))
-      if (!any(genes %in% secreted.genes)) next
+      if (is.null(rxn.genes) || !any(rxn.genes %in% secreted.genes)) next
     }
 
     new.id <- paste0(rid, "_e0")
     if (new.id %in% mod@react_id) next
 
-    scoef <- mod@S[i, which(mod@S[i, ] != 0)]
-    met.ids <- mets
-    met.ids.e0 <- gsub("\\[c0\\]$", "[e0]", met.ids)
-    met.names <- mod@met_name[which(mod@S[i, ] != 0)]
-    met.names <- gsub("-c0$", "-e0", met.names)
-    gpr <- mod@gprAssoc[[rid]]
-    if (is.null(gpr)) gpr <- ""
+    scoef <- mod@S[nz, i]
+    met.ids.e0 <- gsub("\\[c0\\]$", "[e0]", mets)
+    met.names <- gsub("-c0$", "-e0", mod@met_name[nz])
 
     mod <- addReact(model = mod,
                     id = new.id,
                     met = met.ids.e0,
                     Scoef = scoef,
                     metComp = rep(mod@mod_compart[which(mod@mod_compart == "e0")], length(met.ids.e0)),
-                    ub = mod@ub[i],
-                    lb = mod@lb[i],
+                    ub = mod@uppbnd[i],
+                    lb = mod@lowbnd[i],
                     reactName = paste0(mod@react_name[i], " (extracellular)"),
-                    metName = met.names,
-                    gprAssoc = gpr)
+                    metName = met.names)
 
     j <- which(mod@react_id == new.id)
-    mod@react_attr$gs.origin[j] <- 8
+    mod@gprRules[j] <- mod@gprRules[i]
+    mod@genes[[j]] <- rxn.genes
+    mod@react_attr$gs.origin[j] <- 10
     mod@react_attr$seed[j] <- rid
     mod@react_attr$ec[j] <- rxn.ec[i]
     mod@react_attr$name[j] <- mod@react_attr$name[i]
@@ -111,6 +116,27 @@ add_exoenzyme_reactions <- function(mod, script.dir, exo.mode = "auto", exo.cats
     mod@react_attr$kcat[j] <- ifelse(all(is.na(kcat.vals)), NA_real_, mean(kcat.vals, na.rm = T))
     mod@react_attr$km[j] <- ifelse(all(is.na(km.vals)), NA_real_, mean(km.vals, na.rm = T))
     added <- added + 1
+  }
+
+  e0.comp <- mod@mod_compart[which(mod@mod_compart == "e0")]
+  for (k in seq_len(nrow(exo.tbl))) {
+    for (pcpd in unlist(str_split(exo.tbl$polymer_cpd[k], ";"))) {
+      ex.id <- paste0("EX_", pcpd, "_e0")
+      if (ex.id %in% mod@react_id) next
+      mod <- addReact(model = mod,
+                      id = ex.id,
+                      met = paste0(pcpd, "[e0]"),
+                      Scoef = -1,
+                      metComp = e0.comp,
+                      ub = COBRAR_SETTINGS("MAXIMUM"),
+                      lb = 0,
+                      reactName = paste0(exo.tbl$name[k], " Exchange"),
+                      metName = paste0(exo.tbl$polymer_name[k], "-e0"))
+      j <- which(mod@react_id == ex.id)
+      mod@react_attr$gs.origin[j] <- 10
+      mod@react_attr$seed[j] <- ex.id
+      mod@react_attr$exo.category[j] <- exo.tbl$category[k]
+    }
   }
 
   cat("Added", added, "extracellular exoenzyme reactions\n")
